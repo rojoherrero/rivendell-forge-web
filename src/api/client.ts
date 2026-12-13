@@ -7,6 +7,10 @@ import type {
   components as SmithsComponents,
   paths as SmithsPaths,
 } from "./gen/smiths";
+import type {
+  components as MaterialsComponents,
+  paths as MaterialsPaths,
+} from "./gen/materials";
 
 export type Role = IdentityComponents["schemas"]["Role"];
 export type IdentityStatus = IdentityComponents["schemas"]["IdentityStatus"];
@@ -22,6 +26,18 @@ export type SmithListResponse =
 export type Rank = SmithsComponents["schemas"]["Rank"];
 export type Availability = SmithsComponents["schemas"]["Availability"];
 export type Specialty = SmithsComponents["schemas"]["Specialty"];
+
+export type Material = MaterialsComponents["schemas"]["Material"];
+export type MaterialListResponse =
+  MaterialsComponents["schemas"]["MaterialListResponse"];
+export type MaterialCategory = MaterialsComponents["schemas"]["MaterialCategory"];
+export type MaterialUnit = MaterialsComponents["schemas"]["MaterialUnit"];
+export type MaterialRarity = MaterialsComponents["schemas"]["MaterialRarity"];
+export type MovementType = MaterialsComponents["schemas"]["MovementType"];
+export type StockMovement = MaterialsComponents["schemas"]["StockMovement"];
+export type Reservation = MaterialsComponents["schemas"]["Reservation"];
+export type ReservationStatus =
+  MaterialsComponents["schemas"]["ReservationStatus"];
 
 export interface ApiErrorInfo {
   code: string;
@@ -176,10 +192,15 @@ export const smithsClient = createClient<SmithsPaths>({
   baseUrl: API_ORIGIN,
   fetch: (req) => globalThis.fetch(req),
 });
+export const materialsClient = createClient<MaterialsPaths>({
+  baseUrl: API_ORIGIN,
+  fetch: (req) => globalThis.fetch(req),
+});
 
 const authMiddleware = createAuthMiddleware();
 identityClient.use(authMiddleware);
 smithsClient.use(authMiddleware);
+materialsClient.use(authMiddleware);
 
 export function extractApiError(
   error: unknown,
@@ -197,7 +218,7 @@ export function extractApiError(
 }
 
 export async function checkServiceHealth(
-  path: "/health/identity" | "/health/smiths",
+  path: "/health/identity" | "/health/smiths" | "/health/materials",
 ): Promise<boolean> {
   try {
     const res = await fetch(`${API_ORIGIN}${path}`, { method: "GET" });

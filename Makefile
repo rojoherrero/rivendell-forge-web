@@ -19,7 +19,8 @@ gen-api:
 		$(NODE_IMG) sh -c "\
 			mkdir -p src/api/gen && \
 			npx openapi-typescript /openapi/identity-v1.yaml -o src/api/gen/identity.d.ts && \
-			npx openapi-typescript /openapi/smiths-v1.yaml -o src/api/gen/smiths.d.ts"
+			npx openapi-typescript /openapi/smiths-v1.yaml -o src/api/gen/smiths.d.ts && \
+			npx openapi-typescript /openapi/materials-v1.yaml -o src/api/gen/materials.d.ts"
 
 typecheck:
 	$(NODE_RUN) npm run typecheck

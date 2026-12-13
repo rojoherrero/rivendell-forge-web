@@ -11,7 +11,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "gen:api": "openapi-typescript ../rivendell-forge-docs/openapi/identity-v1.yaml -o src/api/gen/identity.d.ts && openapi-typescript ../rivendell-forge-docs/openapi/smiths-v1.yaml -o src/api/gen/smiths.d.ts"
+    "gen:api": "openapi-typescript ../rivendell-forge-docs/openapi/identity-v1.yaml -o src/api/gen/identity.d.ts && openapi-typescript ../rivendell-forge-docs/openapi/smiths-v1.yaml -o src/api/gen/smiths.d.ts && openapi-typescript ../rivendell-forge-docs/openapi/materials-v1.yaml -o src/api/gen/materials.d.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.66.0",

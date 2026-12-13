@@ -5,6 +5,7 @@ import { Layout } from "./components/Layout";
 import { ToastProvider } from "./components/ToastContext";
 import { IdentitiesPage } from "./pages/IdentitiesPage";
 import { LoginPage } from "./pages/LoginPage";
+import { MaterialsPage } from "./pages/MaterialsPage";
 import { SmithsPage } from "./pages/SmithsPage";
 import { WorkbenchPage } from "./pages/WorkbenchPage";
 
@@ -33,6 +34,7 @@ export function AppRoutes() {
       >
         <Route path="/" element={<Navigate to="/smiths" replace />} />
         <Route path="/smiths" element={<SmithsPage />} />
+        <Route path="/materials" element={<MaterialsPage />} />
         <Route path="/me" element={<WorkbenchPage />} />
         <Route
           path="/admin/identities"

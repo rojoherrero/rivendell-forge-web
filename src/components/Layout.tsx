@@ -1,6 +1,6 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Flame, Hammer, LogOut, Shield, UserCheck } from "lucide-react";
+import { Flame, Gem, Hammer, LogOut, Shield, UserCheck } from "lucide-react";
 import { checkServiceHealth } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { RoleBadge } from "./Badges";
@@ -16,6 +16,13 @@ function ServiceHealthPill() {
   const smithsHealth = useQuery({
     queryKey: ["health", "smiths"],
     queryFn: () => checkServiceHealth("/health/smiths"),
+    refetchInterval: 30_000,
+    retry: false,
+  });
+
+  const materialsHealth = useQuery({
+    queryKey: ["health", "materials"],
+    queryFn: () => checkServiceHealth("/health/materials"),
     refetchInterval: 30_000,
     retry: false,
   });
@@ -58,6 +65,17 @@ function ServiceHealthPill() {
                 : "..."}
           </span>
         </div>
+        <div className="flex items-center justify-between">
+          <span>Materials (Swift)</span>
+          <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
+            <span className={`h-2 w-2 rounded-full ${dot(materialsHealth.data)}`} />
+            {materialsHealth.data === true
+              ? "ready"
+              : materialsHealth.data === false
+                ? "degraded"
+                : "..."}
+          </span>
+        </div>
       </div>
     </div>
   );
@@ -95,6 +113,10 @@ export function Layout() {
             <NavLink to="/smiths" className={navLinkClass}>
               <Hammer className="h-4 w-4" />
               Forge Roster
+            </NavLink>
+            <NavLink to="/materials" className={navLinkClass}>
+              <Gem className="h-4 w-4" />
+              Materials Vault
             </NavLink>
             <NavLink to="/me" className={navLinkClass}>
               <UserCheck className="h-4 w-4" />
