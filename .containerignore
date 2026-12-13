@@ -1,0 +1,7 @@
+node_modules
+dist
+.git
+*.log
+Makefile
+README.md
+AGENTS.md
