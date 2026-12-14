@@ -11,6 +11,7 @@ flowchart LR
     Browser["Browser (:8080)"] --> Gateway["Caddy Gateway (:8080)"]
     Gateway -->|"/v1/auth/*, /v1/identities/*"| Identity["identity (Go :8081)"]
     Gateway -->|"/v1/smiths/*"| Smiths["smiths (Rust :8082)"]
+    Gateway -->|"/v1/materials/*"| Materials["materials (Swift :8083)"]
     Gateway -->|"/health/*"| Health["/readyz probes"]
     Gateway -->|"/*"| Web["rivendell-forge-web (Caddy static SPA)"]
 ```
@@ -28,10 +29,12 @@ podman-compose up -d --build
 
 ```bash
 make install     # npm install inside node:22-alpine
-make gen-api     # regenerate src/api/gen/{identity,smiths}.d.ts from OpenAPI specs
+make gen-api     # regenerate src/api/gen/{identity,smiths,materials}.d.ts from OpenAPI specs
 make typecheck   # tsc --noEmit
 make lint        # eslint .
 make test        # vitest run
+make coverage    # vitest run --coverage -> coverage/index.html + coverage/lcov.info
+make build       # tsc --noEmit && vite build
 make dev         # Vite hot-reload dev server on :5173 (proxies /v1 & /health to :8080)
 make build-image # Build multi-stage OCI image
 ```

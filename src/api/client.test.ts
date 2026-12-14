@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  checkServiceHealth,
   clearTokens,
+  extractApiError,
   getAccessToken,
   getStoredRefreshToken,
+  refreshSession,
+  setOnSessionExpired,
   setTokens,
   smithsClient,
 } from "./client";
@@ -10,11 +14,13 @@ import {
 describe("API client single-flight refresh middleware", () => {
   beforeEach(() => {
     clearTokens();
+    setOnSessionExpired(null);
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
     clearTokens();
+    setOnSessionExpired(null);
   });
 
   it("rotates refresh token once on concurrent 401s and retries with new access token", async () => {
@@ -68,5 +74,109 @@ describe("API client single-flight refresh middleware", () => {
     expect(getAccessToken()).toBe("fresh-access");
     expect(getStoredRefreshToken()).toBe("refresh-2");
     expect(fetchSpy).toHaveBeenCalled();
+  });
+
+  it("clears tokens and triggers sessionExpired handler when refresh returns non-OK", async () => {
+    setTokens("expired-access", "revoked-refresh");
+    const onExpired = vi.fn();
+    setOnSessionExpired(onExpired);
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ code: "unauthorized" }), { status: 401 }),
+    );
+
+    const ok = await refreshSession();
+
+    expect(ok).toBe(false);
+    expect(getAccessToken()).toBeNull();
+    expect(getStoredRefreshToken()).toBeNull();
+    expect(onExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns false cleanly when refresh has no stored token or encounters a network error", async () => {
+    expect(await refreshSession()).toBe(false);
+
+    setTokens("access", "refresh-1");
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network down"));
+
+    expect(await refreshSession()).toBe(false);
+  });
+
+  it("does not retry infinitely if retry request still returns 401", async () => {
+    setTokens("expired-access", "refresh-1");
+    let smithsCalls = 0;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input instanceof Request ? input : new Request(input);
+      const url = new URL(req.url, "http://localhost:8080");
+      if (url.pathname === "/v1/auth/refresh") {
+        return new Response(
+          JSON.stringify({
+            access_token: "still-bad",
+            token_type: "Bearer",
+            expires_in: 900,
+            refresh_token: "refresh-2",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      smithsCalls += 1;
+      return new Response(JSON.stringify({ code: "unauthorized", message: "denied" }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    const res = await smithsClient.GET("/v1/smiths");
+    expect(res.response.status).toBe(401);
+    expect(smithsCalls).toBe(2);
+  });
+});
+
+describe("extractApiError and checkServiceHealth", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("extracts structured error fields and falls back gracefully on invalid payloads", () => {
+    expect(
+      extractApiError({
+        code: "conflict",
+        message: "already exists",
+        request_id: "req-123",
+      }),
+    ).toEqual({
+      code: "conflict",
+      message: "already exists",
+      requestId: "req-123",
+    });
+
+    expect(extractApiError({ code: 42 }, "Custom fallback")).toEqual({
+      code: "error",
+      message: "Custom fallback",
+      requestId: undefined,
+    });
+
+    expect(extractApiError(null)).toEqual({
+      code: "error",
+      message: "Unexpected error communicating with the Forge",
+    });
+    expect(extractApiError("boom", "Fallback string")).toEqual({
+      code: "error",
+      message: "Fallback string",
+    });
+  });
+
+  it("checks service health for ok, non-ok, and network errors", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response("ok", { status: 200 }))
+      .mockResolvedValueOnce(new Response("down", { status: 503 }))
+      .mockRejectedValueOnce(new Error("ECONNREFUSED"));
+
+    expect(await checkServiceHealth("/health/identity")).toBe(true);
+    expect(await checkServiceHealth("/health/smiths")).toBe(false);
+    expect(await checkServiceHealth("/health/materials")).toBe(false);
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
   });
 });
