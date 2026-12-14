@@ -6,7 +6,7 @@ NODE_RUN = podman run --rm --network=host --userns=keep-id \
 	-w /app \
 	$(NODE_IMG)
 
-.PHONY: install gen-api typecheck lint test build dev build-image
+.PHONY: install gen-api typecheck lint test coverage build dev build-image
 
 install:
 	$(NODE_RUN) npm install
@@ -30,6 +30,9 @@ lint:
 
 test:
 	$(NODE_RUN) npm test
+
+coverage:
+	$(NODE_RUN) npm run coverage
 
 build:
 	$(NODE_RUN) npm run build

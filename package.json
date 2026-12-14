@@ -11,6 +11,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "coverage": "vitest run --coverage",
     "gen:api": "openapi-typescript ../rivendell-forge-docs/openapi/identity-v1.yaml -o src/api/gen/identity.d.ts && openapi-typescript ../rivendell-forge-docs/openapi/smiths-v1.yaml -o src/api/gen/smiths.d.ts && openapi-typescript ../rivendell-forge-docs/openapi/materials-v1.yaml -o src/api/gen/materials.d.ts"
   },
   "dependencies": {
@@ -30,6 +31,7 @@
     "@types/react": "^19.0.6",
     "@types/react-dom": "^19.0.4",
     "@vitejs/plugin-react": "^4.3.4",
+    "@vitest/coverage-v8": "3.2.7",
     "eslint": "^9.20.0",
     "eslint-plugin-react-hooks": "^5.1.0",
     "globals": "^15.15.0",
