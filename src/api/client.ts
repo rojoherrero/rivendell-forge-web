@@ -1,16 +1,12 @@
-import createClient, { type Middleware } from "openapi-fetch";
+import createClient, {
+  type Client,
+  type ClientOptions,
+  type Middleware,
+} from "openapi-fetch";
 import type {
   components as IdentityComponents,
   paths as IdentityPaths,
 } from "./gen/identity";
-import type {
-  components as SmithsComponents,
-  paths as SmithsPaths,
-} from "./gen/smiths";
-import type {
-  components as MaterialsComponents,
-  paths as MaterialsPaths,
-} from "./gen/materials";
 
 export type Role = IdentityComponents["schemas"]["Role"];
 export type IdentityStatus = IdentityComponents["schemas"]["IdentityStatus"];
@@ -19,25 +15,6 @@ export type IdentityListResponse =
   IdentityComponents["schemas"]["IdentityListResponse"];
 export type TokenPairResponse =
   IdentityComponents["schemas"]["TokenPairResponse"];
-
-export type Smith = SmithsComponents["schemas"]["Smith"];
-export type SmithListResponse =
-  SmithsComponents["schemas"]["SmithListResponse"];
-export type Rank = SmithsComponents["schemas"]["Rank"];
-export type Availability = SmithsComponents["schemas"]["Availability"];
-export type Specialty = SmithsComponents["schemas"]["Specialty"];
-
-export type Material = MaterialsComponents["schemas"]["Material"];
-export type MaterialListResponse =
-  MaterialsComponents["schemas"]["MaterialListResponse"];
-export type MaterialCategory = MaterialsComponents["schemas"]["MaterialCategory"];
-export type MaterialUnit = MaterialsComponents["schemas"]["MaterialUnit"];
-export type MaterialRarity = MaterialsComponents["schemas"]["MaterialRarity"];
-export type MovementType = MaterialsComponents["schemas"]["MovementType"];
-export type StockMovement = MaterialsComponents["schemas"]["StockMovement"];
-export type Reservation = MaterialsComponents["schemas"]["Reservation"];
-export type ReservationStatus =
-  MaterialsComponents["schemas"]["ReservationStatus"];
 
 export interface ApiErrorInfo {
   code: string;
@@ -104,6 +81,10 @@ function resolveOrigin(): string {
 
 const API_ORIGIN = resolveOrigin();
 
+export function getApiOrigin(): string {
+  return API_ORIGIN;
+}
+
 /**
  * Single-flight refresh token rotation against `POST /v1/auth/refresh`.
  * Concurrent 401 responses share one in-flight rotation so the refresh token
@@ -151,6 +132,52 @@ export async function refreshSession(): Promise<boolean> {
 
 const RETRIED_HEADER = "X-Forge-Auth-Retried";
 
+function isUnauthenticatedUrl(url: string): boolean {
+  try {
+    return UNAUTHENTICATED_PATHS.has(new URL(url, API_ORIGIN).pathname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Framework-agnostic fetch wrapper for WebAssembly / imperative remotes.
+ * Injects the Bearer access token and participates in the Host's single-flight
+ * 401 refresh-token rotation lock.
+ */
+export async function authorizedFetch(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
+  const baseReq = new Request(input, init);
+  const skipAuth = isUnauthenticatedUrl(baseReq.url);
+
+  if (!skipAuth && accessTokenMemory && !baseReq.headers.has("Authorization")) {
+    baseReq.headers.set("Authorization", `Bearer ${accessTokenMemory}`);
+  }
+
+  const retryTemplate = !skipAuth ? baseReq.clone() : null;
+  const response = await globalThis.fetch(baseReq);
+
+  if (
+    response.status !== 401 ||
+    skipAuth ||
+    !retryTemplate ||
+    baseReq.headers.get(RETRIED_HEADER) === "1"
+  ) {
+    return response;
+  }
+
+  const refreshed = await refreshSession();
+  if (!refreshed || !accessTokenMemory) {
+    return response;
+  }
+
+  retryTemplate.headers.set("Authorization", `Bearer ${accessTokenMemory}`);
+  retryTemplate.headers.set(RETRIED_HEADER, "1");
+  return globalThis.fetch(retryTemplate);
+}
+
 function createAuthMiddleware(): Middleware {
   return {
     async onRequest({ request, schemaPath }) {
@@ -184,23 +211,25 @@ function createAuthMiddleware(): Middleware {
   };
 }
 
-export const identityClient = createClient<IdentityPaths>({
-  baseUrl: API_ORIGIN,
-  fetch: (req) => globalThis.fetch(req),
-});
-export const smithsClient = createClient<SmithsPaths>({
-  baseUrl: API_ORIGIN,
-  fetch: (req) => globalThis.fetch(req),
-});
-export const materialsClient = createClient<MaterialsPaths>({
-  baseUrl: API_ORIGIN,
-  fetch: (req) => globalThis.fetch(req),
-});
-
 const authMiddleware = createAuthMiddleware();
-identityClient.use(authMiddleware);
-smithsClient.use(authMiddleware);
-materialsClient.use(authMiddleware);
+
+export function getAuthMiddleware(): Middleware {
+  return authMiddleware;
+}
+
+export function createAuthenticatedClient<Paths extends object>(
+  options?: Omit<ClientOptions, "baseUrl">,
+): Client<Paths> {
+  const client = createClient<Paths>({
+    baseUrl: API_ORIGIN,
+    fetch: (req) => globalThis.fetch(req),
+    ...options,
+  });
+  client.use(authMiddleware);
+  return client;
+}
+
+export const identityClient = createAuthenticatedClient<IdentityPaths>();
 
 export function extractApiError(
   error: unknown,

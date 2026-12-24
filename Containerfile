@@ -10,9 +10,11 @@ COPY index.html tsconfig.json vite.config.ts eslint.config.js ./
 COPY src ./src
 RUN npm run build
 
-FROM docker.io/library/caddy:2-alpine
+FROM docker.io/joseluisq/static-web-server:3.0.0-beta.6
 
-COPY Caddyfile.spa /etc/caddy/Caddyfile
-COPY --from=builder /app/dist /srv
+COPY sws.toml /etc/sws.toml
+COPY --from=builder /app/dist /public
 
-EXPOSE 80
+USER 65532:65532
+EXPOSE 8080
+CMD ["--config-file", "/etc/sws.toml"]

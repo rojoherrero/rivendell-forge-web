@@ -10,7 +10,7 @@ interface ToastItem {
   description?: string;
 }
 
-interface ToastContextValue {
+export interface ToastContextValue {
   pushToast: (tone: ToastTone, title: string, description?: string) => void;
 }
 

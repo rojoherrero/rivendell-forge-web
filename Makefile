@@ -1,12 +1,13 @@
 NODE_IMG := docker.io/library/node:22-alpine
 OPENAPI_SRC := ../rivendell-forge-docs/openapi
+CONTRACTS_SRC := ../rivendell-forge-docs/contracts/mfe
 
 NODE_RUN = podman run --rm --network=host --userns=keep-id \
 	-v "$(CURDIR):/app:Z" \
 	-w /app \
 	$(NODE_IMG)
 
-.PHONY: install gen-api typecheck lint test coverage build dev build-image
+.PHONY: install gen-api gen-contracts typecheck lint test coverage build dev build-image
 
 install:
 	$(NODE_RUN) npm install
@@ -18,9 +19,11 @@ gen-api:
 		-w /app \
 		$(NODE_IMG) sh -c "\
 			mkdir -p src/api/gen && \
-			npx openapi-typescript /openapi/identity-v1.yaml -o src/api/gen/identity.d.ts && \
-			npx openapi-typescript /openapi/smiths-v1.yaml -o src/api/gen/smiths.d.ts && \
-			npx openapi-typescript /openapi/materials-v1.yaml -o src/api/gen/materials.d.ts"
+			npx openapi-typescript /openapi/identity-v1.yaml -o src/api/gen/identity.d.ts"
+
+gen-contracts:
+	mkdir -p src/contracts && \
+	cp "$(CONTRACTS_SRC)/twilight-forge-theme.css" src/contracts/twilight-forge-theme.css
 
 typecheck:
 	$(NODE_RUN) npm run typecheck

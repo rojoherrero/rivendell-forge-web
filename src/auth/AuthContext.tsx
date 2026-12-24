@@ -21,7 +21,7 @@ import {
   type Role,
 } from "../api/client";
 
-interface AuthContextValue {
+export interface AuthContextValue {
   user: Identity | null;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;

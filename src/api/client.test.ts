@@ -1,14 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  authorizedFetch,
   checkServiceHealth,
   clearTokens,
+  createAuthenticatedClient,
   extractApiError,
   getAccessToken,
+  getApiOrigin,
+  getAuthMiddleware,
   getStoredRefreshToken,
+  identityClient,
   refreshSession,
   setOnSessionExpired,
   setTokens,
-  smithsClient,
 } from "./client";
 
 describe("API client single-flight refresh middleware", () => {
@@ -46,7 +50,7 @@ describe("API client single-flight refresh middleware", () => {
           );
         }
 
-        if (url.pathname === "/v1/smiths") {
+        if (url.pathname === "/v1/identities") {
           const auth = req.headers.get("Authorization");
           if (auth === "Bearer fresh-access") {
             return new Response(JSON.stringify({ items: [], total: 0 }), {
@@ -64,8 +68,8 @@ describe("API client single-flight refresh middleware", () => {
       });
 
     const [res1, res2] = await Promise.all([
-      smithsClient.GET("/v1/smiths"),
-      smithsClient.GET("/v1/smiths"),
+      identityClient.GET("/v1/identities"),
+      identityClient.GET("/v1/identities"),
     ]);
 
     expect(refreshCalls).toBe(1);
@@ -127,9 +131,71 @@ describe("API client single-flight refresh middleware", () => {
       });
     });
 
-    const res = await smithsClient.GET("/v1/smiths");
+    const res = await identityClient.GET("/v1/identities");
     expect(res.response.status).toBe(401);
     expect(smithsCalls).toBe(2);
+  });
+
+  it("supports authorizedFetch single-flight 401 rotation for WASM remotes and exposes Shell SDK client helpers", async () => {
+    setTokens("stale-wasm-token", "wasm-refresh-1");
+    expect(getApiOrigin()).toMatch(/^http/);
+    expect(getAuthMiddleware()).toBeDefined();
+    expect(createAuthenticatedClient()).toBeDefined();
+
+    let refreshCount = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input instanceof Request ? input : new Request(input);
+      const url = new URL(req.url, "http://localhost:8080");
+
+      if (url.pathname === "/v1/auth/refresh") {
+        refreshCount += 1;
+        return new Response(
+          JSON.stringify({
+            access_token: "fresh-wasm-token",
+            token_type: "Bearer",
+            expires_in: 900,
+            refresh_token: "wasm-refresh-2",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      if (url.pathname === "/v1/commissions") {
+        if (req.headers.get("Authorization") === "Bearer fresh-wasm-token") {
+          return new Response(JSON.stringify({ ok: true, body: await req.text() }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({ code: "unauthorized" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      return new Response("not found", { status: 404 });
+    });
+
+    const [r1, r2] = await Promise.all([
+      authorizedFetch(`${getApiOrigin()}/v1/commissions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "Anduril" }),
+      }),
+      authorizedFetch(`${getApiOrigin()}/v1/commissions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "Sting" }),
+      }),
+    ]);
+
+    expect(refreshCount).toBe(1);
+    expect(r1.status).toBe(200);
+    expect(r2.status).toBe(200);
+    expect(await r1.json()).toEqual({
+      ok: true,
+      body: JSON.stringify({ title: "Anduril" }),
+    });
   });
 });
 

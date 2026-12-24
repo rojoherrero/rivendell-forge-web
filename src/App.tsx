@@ -2,12 +2,24 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider, RequireAuth, RequireRole } from "./auth/AuthContext";
 import { Layout } from "./components/Layout";
+import { RemoteRoute } from "./components/RemoteRoute";
 import { ToastProvider } from "./components/ToastContext";
-import { IdentitiesPage } from "./pages/IdentitiesPage";
 import { LoginPage } from "./pages/LoginPage";
-import { MaterialsPage } from "./pages/MaterialsPage";
-import { SmithsPage } from "./pages/SmithsPage";
-import { WorkbenchPage } from "./pages/WorkbenchPage";
+
+const loadSmithsPage = () =>
+  import("mf_workforce/SmithsPage").then((m) => ({ default: m.SmithsPage }));
+const loadWorkbenchPage = () =>
+  import("mf_workforce/WorkbenchPage").then((m) => ({
+    default: m.WorkbenchPage,
+  }));
+const loadIdentitiesPage = () =>
+  import("mf_workforce/IdentitiesPage").then((m) => ({
+    default: m.IdentitiesPage,
+  }));
+const loadMaterialsPage = () =>
+  import("mf_inventory/MaterialsPage").then((m) => ({
+    default: m.MaterialsPage,
+  }));
 
 export function createAppQueryClient() {
   return new QueryClient({
@@ -33,14 +45,32 @@ export function AppRoutes() {
         }
       >
         <Route path="/" element={<Navigate to="/smiths" replace />} />
-        <Route path="/smiths" element={<SmithsPage />} />
-        <Route path="/materials" element={<MaterialsPage />} />
-        <Route path="/me" element={<WorkbenchPage />} />
+        <Route
+          path="/smiths"
+          element={
+            <RemoteRoute remoteName="Forge Roster" load={loadSmithsPage} />
+          }
+        />
+        <Route
+          path="/materials"
+          element={
+            <RemoteRoute remoteName="Materials Vault" load={loadMaterialsPage} />
+          }
+        />
+        <Route
+          path="/me"
+          element={
+            <RemoteRoute remoteName="My Workbench" load={loadWorkbenchPage} />
+          }
+        />
         <Route
           path="/admin/identities"
           element={
             <RequireRole roles={["steward"]}>
-              <IdentitiesPage />
+              <RemoteRoute
+                remoteName="Steward Console"
+                load={loadIdentitiesPage}
+              />
             </RequireRole>
           }
         />

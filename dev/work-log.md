@@ -1,0 +1,23 @@
+# Work Log — `rivendell-forge-web`
+
+Chronological record of completed slices, refactors, verification results, and metrics for the Staff Console App Shell (Host).
+
+---
+
+## 2026-12-24 — Slice 7: Microfrontends App Shell, Dual React/WASM Bridge & SWS v3 Runtime
+
+### Summary of Changes
+- **Module Federation Host (`vite.config.ts`, `src/shell/*`):**
+  - Added `@module-federation/vite` exposing `forge_shell/{auth,toast,api,ui,bridge}` with strict shared singletons (`react`, `react-dom`, `react-router-dom`, `@tanstack/react-query`) and runtime remotes `mf_inventory` (`/mf/inventory/remoteEntry.js`) and `mf_workforce` (`/mf/workforce/remoteEntry.js`).
+  - Added `createAuthenticatedClient`, `getAuthMiddleware`, `getApiOrigin`, and zero-React `authorizedFetch` in `src/api/client.ts` sharing the single-flight `401` refresh-token rotation lock.
+  - Added `<RemoteErrorBoundary>`, `<RemoteRoute>` (with fresh `React.lazy` retry recovery), and `<ImperativeRemoteMount>` implementing `mount(container, bridge) => unmount` for future Rust+WASM (Leptos/Yew) remotes.
+- **Domain Cleanup:**
+  - Extracted Materials Vault into `rivendell-forge-mf-inventory` and Forge Roster, My Workbench (`/me`), Identities Directory, and Smith badges into `rivendell-forge-mf-workforce`.
+  - Removed `src/api/gen/{smiths,materials}.d.ts`, `src/features/*`, domain page components, and Smith badges from the Host so `rivendell-forge-web` depends only on `identity-v1.yaml` and synced `src/contracts/twilight-forge-theme.css`.
+- **Ultra-Lean Static Runtime (`sws.toml`, `Containerfile`):**
+  - Replaced `caddy:2-alpine` static container (~47 MB) with rootless Rust `joseluisq/static-web-server:3.0.0-beta.6` (`USER 65532:65532`, `:8080`, `no-cache` on `/index.html` & `/remoteEntry.js`, `immutable` on `/assets/**` & `*.wasm`, SPA `page-fallback`, built-in `/livez` & `/readyz`).
+
+### Metrics & Verification
+- **Tests & Coverage (`make coverage`):** **22/22** unit tests passing; **95.83%** line/statement coverage (88.78% branches, 95.38% functions); max source file **258 LOC** (`src/api/client.ts`).
+- **Quality Gates:** `make typecheck`, `make lint`, `make build`, and `make build-image` (`9.84 MB` OCI image, ~9.9 MB runtime RAM) all green.
+- **Live Verification:** Confirmed identical shared ESM chunk hashes between `index.html` and `/remoteEntry.js`, `no-cache` on entrypoints, `immutable` on hashed assets, SPA fallback on client routes, and full-stack E2E on `http://localhost:8080`.
