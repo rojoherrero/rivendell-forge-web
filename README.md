@@ -1,5 +1,7 @@
 # The Forge of Rivendell — Staff Console App Shell (`rivendell-forge-web`)
 
+![React 19 + TS](https://img.shields.io/badge/React-19%20%2B%20TS-61DAFB?logo=react&logoColor=black) ![Coverage](https://img.shields.io/badge/coverage-95.8%25-brightgreen) ![Runtime](https://img.shields.io/badge/runtime-MFE%20Host%20%C2%B7%20SWS%20v3-6E56CF) ![License](https://img.shields.io/badge/license-MIT-blue)
+
 Host **App Shell** for **The Forge of Rivendell** Staff Console, built with **React 19 + TypeScript + Vite + `@module-federation/vite` + Tailwind CSS v4 + TanStack Query** and packaged as a ~9.8 MB rootless Rust `static-web-server` v3 container (`:8080`).
 
 ## Architecture

@@ -1,6 +1,7 @@
 NODE_IMG := docker.io/library/node:22-alpine
 OPENAPI_SRC := ../rivendell-forge-docs/openapi
 CONTRACTS_SRC := ../rivendell-forge-docs/contracts/mfe
+BADGE_SCRIPT := ../rivendell-forge-docs/scripts/update-coverage-badge.sh
 
 NODE_RUN = podman run --rm --network=host --userns=keep-id \
 	-v "$(CURDIR):/app:Z" \
@@ -36,6 +37,7 @@ test:
 
 coverage:
 	$(NODE_RUN) npm run coverage
+	@test -x $(BADGE_SCRIPT) && $(BADGE_SCRIPT) README.md --from-lcov coverage/lcov.info || true
 
 build:
 	$(NODE_RUN) npm run build
