@@ -1,210 +1,116 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   authorizedFetch,
-  checkServiceHealth,
-  clearTokens,
+  bffLogin,
+  bffLogout,
+  bffSession,
   createAuthenticatedClient,
   extractApiError,
-  getAccessToken,
+  fetchAggregatedHealth,
   getApiOrigin,
   getAuthMiddleware,
-  getStoredRefreshToken,
   identityClient,
-  refreshSession,
   setOnSessionExpired,
-  setTokens,
 } from "./client";
+import { jsonResp, STEWARD_USER } from "../test/testUtils";
 
-describe("API client single-flight refresh middleware", () => {
+describe("BFF cookie API client & CSRF middleware", () => {
   beforeEach(() => {
-    clearTokens();
     setOnSessionExpired(null);
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
-    clearTokens();
     setOnSessionExpired(null);
   });
 
-  it("rotates refresh token once on concurrent 401s and retries with new access token", async () => {
-    setTokens("expired-access", "refresh-1");
-
-    let refreshCalls = 0;
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation(async (input: RequestInfo | URL) => {
-        const req = input instanceof Request ? input : new Request(input);
-        const url = new URL(req.url, "http://localhost:8080");
-
-        if (url.pathname === "/v1/auth/refresh") {
-          refreshCalls += 1;
-          return new Response(
-            JSON.stringify({
-              access_token: "fresh-access",
-              token_type: "Bearer",
-              expires_in: 900,
-              refresh_token: "refresh-2",
-            }),
-            { status: 200, headers: { "Content-Type": "application/json" } },
-          );
-        }
-
-        if (url.pathname === "/v1/identities") {
-          const auth = req.headers.get("Authorization");
-          if (auth === "Bearer fresh-access") {
-            return new Response(JSON.stringify({ items: [], total: 0 }), {
-              status: 200,
-              headers: { "Content-Type": "application/json" },
-            });
-          }
-          return new Response(
-            JSON.stringify({ code: "unauthorized", message: "token expired" }),
-            { status: 401, headers: { "Content-Type": "application/json" } },
-          );
-        }
-
-        return new Response("not found", { status: 404 });
-      });
-
-    const [res1, res2] = await Promise.all([
-      identityClient.GET("/v1/identities"),
-      identityClient.GET("/v1/identities"),
-    ]);
-
-    expect(refreshCalls).toBe(1);
-    expect(res1.data).toEqual({ items: [], total: 0 });
-    expect(res2.data).toEqual({ items: [], total: 0 });
-    expect(getAccessToken()).toBe("fresh-access");
-    expect(getStoredRefreshToken()).toBe("refresh-2");
-    expect(fetchSpy).toHaveBeenCalled();
-  });
-
-  it("clears tokens and triggers sessionExpired handler when refresh returns non-OK", async () => {
-    setTokens("expired-access", "revoked-refresh");
-    const onExpired = vi.fn();
-    setOnSessionExpired(onExpired);
-
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ code: "unauthorized" }), { status: 401 }),
-    );
-
-    const ok = await refreshSession();
-
-    expect(ok).toBe(false);
-    expect(getAccessToken()).toBeNull();
-    expect(getStoredRefreshToken()).toBeNull();
-    expect(onExpired).toHaveBeenCalledTimes(1);
-  });
-
-  it("returns false cleanly when refresh has no stored token or encounters a network error", async () => {
-    expect(await refreshSession()).toBe(false);
-
-    setTokens("access", "refresh-1");
-    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network down"));
-
-    expect(await refreshSession()).toBe(false);
-  });
-
-  it("does not retry infinitely if retry request still returns 401", async () => {
-    setTokens("expired-access", "refresh-1");
-    let smithsCalls = 0;
-
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input instanceof Request ? input : new Request(input);
-      const url = new URL(req.url, "http://localhost:8080");
-      if (url.pathname === "/v1/auth/refresh") {
-        return new Response(
-          JSON.stringify({
-            access_token: "still-bad",
-            token_type: "Bearer",
-            expires_in: 900,
-            refresh_token: "refresh-2",
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        );
-      }
-      smithsCalls += 1;
-      return new Response(JSON.stringify({ code: "unauthorized", message: "denied" }), {
-        status: 401,
-        headers: { "Content-Type": "application/json" },
-      });
-    });
-
-    const res = await identityClient.GET("/v1/identities");
-    expect(res.response.status).toBe(401);
-    expect(smithsCalls).toBe(2);
-  });
-
-  it("supports authorizedFetch single-flight 401 rotation for WASM remotes and exposes Shell SDK client helpers", async () => {
-    setTokens("stale-wasm-token", "wasm-refresh-1");
+  it("attaches X-Forge-CSRF header on mutating openapi-fetch and authorizedFetch requests", async () => {
     expect(getApiOrigin()).toMatch(/^http/);
     expect(getAuthMiddleware()).toBeDefined();
     expect(createAuthenticatedClient()).toBeDefined();
 
-    let refreshCount = 0;
+    const seenHeaders: Array<{ method: string; csrf: string | null }> = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input instanceof Request ? input : new Request(input);
-      const url = new URL(req.url, "http://localhost:8080");
+      seenHeaders.push({
+        method: req.method,
+        csrf: req.headers.get("X-Forge-CSRF"),
+      });
+      return jsonResp({ ok: true });
+    });
 
-      if (url.pathname === "/v1/auth/refresh") {
-        refreshCount += 1;
-        return new Response(
-          JSON.stringify({
-            access_token: "fresh-wasm-token",
-            token_type: "Bearer",
-            expires_in: 900,
-            refresh_token: "wasm-refresh-2",
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
+    await identityClient.GET("/v1/identities");
+    await authorizedFetch(`${getApiOrigin()}/v1/commissions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "Anduril" }),
+    });
+
+    expect(seenHeaders).toEqual([
+      { method: "GET", csrf: null },
+      { method: "POST", csrf: "1" },
+    ]);
+  });
+
+  it("triggers sessionExpired callback on 401 from protected endpoints", async () => {
+    const onExpired = vi.fn();
+    setOnSessionExpired(onExpired);
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonResp({ code: "unauthorized", message: "expired" }, 401),
+    );
+
+    const res = await authorizedFetch(`${getApiOrigin()}/v1/commissions`);
+    expect(res.status).toBe(401);
+    expect(onExpired).toHaveBeenCalledTimes(1);
+
+    await identityClient.GET("/v1/identities");
+    expect(onExpired).toHaveBeenCalledTimes(2);
+  });
+
+  it("handles BFF login, session, logout, and error propagation", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      const url = new URL(req.url, "http://localhost:8080");
+      if (url.pathname === "/bff/auth/login") {
+        expect(req.headers.get("X-Forge-CSRF")).toBe("1");
+        const body = (await req.json()) as { password: string };
+        if (body.password === "good") {
+          return jsonResp({ user: STEWARD_USER });
+        }
+        return jsonResp(
+          { code: "unauthorized", message: "Bad creds", request_id: "req-1" },
+          401,
         );
       }
-
-      if (url.pathname === "/v1/commissions") {
-        if (req.headers.get("Authorization") === "Bearer fresh-wasm-token") {
-          return new Response(JSON.stringify({ ok: true, body: await req.text() }), {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          });
-        }
-        return new Response(JSON.stringify({ code: "unauthorized" }), {
-          status: 401,
-          headers: { "Content-Type": "application/json" },
-        });
+      if (url.pathname === "/bff/auth/session") {
+        return jsonResp({ user: STEWARD_USER });
       }
-
+      if (url.pathname === "/bff/auth/logout") {
+        expect(req.headers.get("X-Forge-CSRF")).toBe("1");
+        return new Response(null, { status: 204 });
+      }
       return new Response("not found", { status: 404 });
     });
 
-    const [r1, r2] = await Promise.all([
-      authorizedFetch(`${getApiOrigin()}/v1/commissions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: "Anduril" }),
-      }),
-      authorizedFetch(`${getApiOrigin()}/v1/commissions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: "Sting" }),
-      }),
-    ]);
-
-    expect(refreshCount).toBe(1);
-    expect(r1.status).toBe(200);
-    expect(r2.status).toBe(200);
-    expect(await r1.json()).toEqual({
-      ok: true,
-      body: JSON.stringify({ title: "Anduril" }),
-    });
-  });
-});
-
-describe("extractApiError and checkServiceHealth", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
+    expect(await bffLogin("elrond@rivendell.elf", "good")).toEqual(STEWARD_USER);
+    await expect(
+      bffLogin("elrond@rivendell.elf", "bad"),
+    ).rejects.toMatchObject({ message: "Bad creds", requestId: "req-1" });
+    expect(await bffSession()).toEqual(STEWARD_USER);
+    await bffLogout();
   });
 
-  it("extracts structured error fields and falls back gracefully on invalid payloads", () => {
+  it("returns null on unauthenticated or failed bffSession", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response("unauth", { status: 401 }))
+      .mockRejectedValueOnce(new Error("offline"));
+
+    expect(await bffSession()).toBeNull();
+    expect(await bffSession()).toBeNull();
+  });
+
+  it("extracts structured error fields and fetches aggregated BFF health", async () => {
     expect(
       extractApiError({
         code: "conflict",
@@ -216,33 +122,28 @@ describe("extractApiError and checkServiceHealth", () => {
       message: "already exists",
       requestId: "req-123",
     });
-
-    expect(extractApiError({ code: 42 }, "Custom fallback")).toEqual({
-      code: "error",
-      message: "Custom fallback",
-      requestId: undefined,
-    });
-
     expect(extractApiError(null)).toEqual({
       code: "error",
       message: "Unexpected error communicating with the Forge",
     });
-    expect(extractApiError("boom", "Fallback string")).toEqual({
-      code: "error",
-      message: "Fallback string",
-    });
-  });
 
-  it("checks service health for ok, non-ok, and network errors", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(new Response("ok", { status: 200 }))
-      .mockResolvedValueOnce(new Response("down", { status: 503 }))
-      .mockRejectedValueOnce(new Error("ECONNREFUSED"));
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        jsonResp({
+          status: "ok",
+          services: {
+            identity: true,
+            smiths: true,
+            materials: true,
+            commissions: true,
+          },
+        }),
+      )
+      .mockResolvedValueOnce(new Response("err", { status: 502 }))
+      .mockRejectedValueOnce(new Error("network"));
 
-    expect(await checkServiceHealth("/health/identity")).toBe(true);
-    expect(await checkServiceHealth("/health/smiths")).toBe(false);
-    expect(await checkServiceHealth("/health/materials")).toBe(false);
-    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect((await fetchAggregatedHealth()).status).toBe("ok");
+    expect((await fetchAggregatedHealth()).status).toBe("degraded");
+    expect((await fetchAggregatedHealth()).services.identity).toBe(false);
   });
 });

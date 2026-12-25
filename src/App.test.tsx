@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
@@ -6,7 +6,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { AppRoutes, createAppQueryClient } from "./App";
 import { AuthProvider } from "./auth/AuthContext";
 import { ToastProvider } from "./components/ToastContext";
-import { clearTokens, setTokens } from "./api/client";
 import { jsonResp, SMITH_USER, STEWARD_USER } from "./test/testUtils";
 
 vi.mock("./remotes/commerce", () => ({
@@ -36,50 +35,48 @@ function renderApp(initialEntries: string[]) {
 }
 
 describe("Rivendell Forge App Shell (Host)", () => {
-  beforeEach(() => {
-    clearTokens();
-  });
-
   afterEach(() => {
     vi.restoreAllMocks();
-    clearTokens();
   });
 
-  it("handles steward login and navigates across federated Workforce and Inventory routes", async () => {
+  it("handles steward BFF cookie login and navigates across federated Workforce, Inventory, and Commerce routes", async () => {
     const user = userEvent.setup();
 
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input instanceof Request ? input : new Request(input);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const req = input instanceof Request ? input : new Request(input, init);
       const url = new URL(req.url, "http://localhost:8080");
 
-      if (url.pathname === "/v1/auth/login" && req.method === "POST") {
+      if (url.pathname === "/bff/auth/session") {
+        return new Response("unauth", { status: 401 });
+      }
+      if (url.pathname === "/bff/auth/login" && req.method === "POST") {
+        return jsonResp({ user: STEWARD_USER });
+      }
+      if (url.pathname === "/bff/health") {
         return jsonResp({
-          access_token: "steward-jwt",
-          token_type: "Bearer",
-          expires_in: 900,
-          refresh_token: "steward-refresh",
+          status: "ok",
+          services: {
+            identity: true,
+            smiths: true,
+            materials: true,
+            commissions: true,
+          },
         });
-      }
-      if (url.pathname === "/v1/auth/me") {
-        return jsonResp(STEWARD_USER);
-      }
-      if (
-        url.pathname === "/health/identity" ||
-        url.pathname === "/health/smiths" ||
-        url.pathname === "/health/materials" ||
-        url.pathname === "/health/commissions"
-      ) {
-        return jsonResp({ status: "ok" });
       }
       return new Response("not found", { status: 404 });
     });
 
     renderApp(["/smiths"]);
 
-    expect(await screen.findByText(/The Forge of Rivendell/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/The Forge of Rivendell/i),
+    ).toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/Email/i), "elrond@rivendell.elf");
-    await user.type(screen.getByLabelText(/Password/i), "mithril-steward-secret");
+    await user.type(
+      screen.getByLabelText(/Password/i),
+      "mithril-steward-secret",
+    );
     await user.click(screen.getByRole("button", { name: /Sign In/i }));
 
     expect(
@@ -109,30 +106,23 @@ describe("Rivendell Forge App Shell (Host)", () => {
   });
 
   it("blocks non-steward smith from accessing /admin/identities", async () => {
-    setTokens("smith-jwt", "smith-refresh");
-
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input instanceof Request ? input : new Request(input);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const req = input instanceof Request ? input : new Request(input, init);
       const url = new URL(req.url, "http://localhost:8080");
 
-      if (url.pathname === "/v1/auth/refresh") {
+      if (url.pathname === "/bff/auth/session") {
+        return jsonResp({ user: SMITH_USER });
+      }
+      if (url.pathname === "/bff/health") {
         return jsonResp({
-          access_token: "smith-jwt-2",
-          token_type: "Bearer",
-          expires_in: 900,
-          refresh_token: "smith-refresh-2",
+          status: "ok",
+          services: {
+            identity: true,
+            smiths: true,
+            materials: true,
+            commissions: true,
+          },
         });
-      }
-      if (url.pathname === "/v1/auth/me") {
-        return jsonResp(SMITH_USER);
-      }
-      if (
-        url.pathname === "/health/identity" ||
-        url.pathname === "/health/smiths" ||
-        url.pathname === "/health/materials" ||
-        url.pathname === "/health/commissions"
-      ) {
-        return jsonResp({ status: "ok" });
       }
       return new Response("not found", { status: 404 });
     });

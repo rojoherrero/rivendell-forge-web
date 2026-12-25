@@ -36,3 +36,18 @@ Chronological record of completed slices, refactors, verification results, and m
 ### Metrics & Verification
 - **Tests & Coverage (`make coverage`):** **23/23** tests passing; **95.93%** line coverage (`ImperativeRemoteRoute.tsx` at 100%).
 - **Quality Gates & Image:** `make typecheck`, `make lint`, `make build`, and `make build-image` (**9.85 MB** rootless SWS v3 image) all green; verified live on `http://localhost:8080`.
+
+
+---
+
+## 2026-12-25 — Slice 9: Cookie-BFF Session Migration & `/bff/health`
+
+### Summary of Changes
+- Removed browser `sessionStorage` (`rf_refresh_token`), `accessTokenMemory`, and the JS single-flight `401` refresh loop from `src/api/client.ts`.
+- Migrated `src/auth/AuthContext.tsx` to `GET /bff/auth/session`, `POST /bff/auth/login`, and `POST /bff/auth/logout` (zero raw tokens ever exposed to JS/WASM).
+- Updated `authorizedFetch` and `authMiddleware` to send `credentials: "same-origin"`, attach `X-Forge-CSRF: 1` on mutating requests (`POST`/`PUT`/`PATCH`/`DELETE`), and notify `AuthContext` on unexpected `401` responses — requiring **zero changes** in `mf-inventory`, `mf-workforce`, and Go+WASM `mf-commerce`.
+- Collapsed `ServiceHealthPill` in `src/components/Layout.tsx` from 4 separate `/health/*` queries into 1 `GET /bff/health` query, and added `/bff` proxy rule in `vite.config.ts`.
+
+### Metrics & Verification
+- **Tests & Coverage (`make coverage`):** **19/19** tests passing; **96.67%** line coverage (`AuthContext.tsx` **100%**, `Layout.tsx` **99.15%**).
+- **Quality Gates:** `make typecheck`, `make lint`, `make build`, and `make build-image` all green; verified live against Rust `rivendell-forge-gateway` on `http://localhost:8080`.

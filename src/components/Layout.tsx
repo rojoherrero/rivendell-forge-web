@@ -9,38 +9,25 @@ import {
   Shield,
   UserCheck,
 } from "lucide-react";
-import { checkServiceHealth } from "../api/client";
+import { fetchAggregatedHealth } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { RoleBadge } from "./Badges";
 
 function ServiceHealthPill() {
-  const identityHealth = useQuery({
-    queryKey: ["health", "identity"],
-    queryFn: () => checkServiceHealth("/health/identity"),
+  const healthQuery = useQuery({
+    queryKey: ["bff", "health"],
+    queryFn: fetchAggregatedHealth,
     refetchInterval: 30_000,
     retry: false,
   });
 
-  const smithsHealth = useQuery({
-    queryKey: ["health", "smiths"],
-    queryFn: () => checkServiceHealth("/health/smiths"),
-    refetchInterval: 30_000,
-    retry: false,
-  });
-
-  const materialsHealth = useQuery({
-    queryKey: ["health", "materials"],
-    queryFn: () => checkServiceHealth("/health/materials"),
-    refetchInterval: 30_000,
-    retry: false,
-  });
-
-  const commissionsHealth = useQuery({
-    queryKey: ["health", "commissions"],
-    queryFn: () => checkServiceHealth("/health/commissions"),
-    refetchInterval: 30_000,
-    retry: false,
-  });
+  const services = healthQuery.data?.services;
+  const rows: Array<{ label: string; ok: boolean | undefined }> = [
+    { label: "Identity (Go)", ok: services?.identity },
+    { label: "Smiths (Rust)", ok: services?.smiths },
+    { label: "Materials (Swift)", ok: services?.materials },
+    { label: "Commissions (Go)", ok: services?.commissions },
+  ];
 
   const dot = (ok: boolean | undefined) =>
     ok === true
@@ -58,52 +45,15 @@ function ServiceHealthPill() {
         Forge Services
       </p>
       <div className="flex flex-col gap-1.5 text-xs text-mithril-300">
-        <div className="flex items-center justify-between">
-          <span>Identity (Go)</span>
-          <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
-            <span className={`h-2 w-2 rounded-full ${dot(identityHealth.data)}`} />
-            {identityHealth.data === true
-              ? "ready"
-              : identityHealth.data === false
-                ? "degraded"
-                : "..."}
-          </span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span>Smiths (Rust)</span>
-          <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
-            <span className={`h-2 w-2 rounded-full ${dot(smithsHealth.data)}`} />
-            {smithsHealth.data === true
-              ? "ready"
-              : smithsHealth.data === false
-                ? "degraded"
-                : "..."}
-          </span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span>Materials (Swift)</span>
-          <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
-            <span className={`h-2 w-2 rounded-full ${dot(materialsHealth.data)}`} />
-            {materialsHealth.data === true
-              ? "ready"
-              : materialsHealth.data === false
-                ? "degraded"
-                : "..."}
-          </span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span>Commissions (Go)</span>
-          <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
-            <span
-              className={`h-2 w-2 rounded-full ${dot(commissionsHealth.data)}`}
-            />
-            {commissionsHealth.data === true
-              ? "ready"
-              : commissionsHealth.data === false
-                ? "degraded"
-                : "..."}
-          </span>
-        </div>
+        {rows.map(({ label, ok }) => (
+          <div key={label} className="flex items-center justify-between">
+            <span>{label}</span>
+            <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
+              <span className={`h-2 w-2 rounded-full ${dot(ok)}`} />
+              {ok === true ? "ready" : ok === false ? "degraded" : "..."}
+            </span>
+          </div>
+        ))}
       </div>
     </div>
   );

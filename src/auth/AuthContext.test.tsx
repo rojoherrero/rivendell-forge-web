@@ -1,13 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
-import {
-  clearTokens,
-  getAccessToken,
-  getStoredRefreshToken,
-  setTokens,
-} from "../api/client";
 import { RequireRole, useAuth } from "./AuthContext";
 import { LoginPage } from "../pages/LoginPage";
 import {
@@ -33,14 +27,9 @@ function AuthProbe() {
   );
 }
 
-describe("AuthContext and LoginPage", () => {
-  beforeEach(() => {
-    clearTokens();
-  });
-
+describe("AuthContext and LoginPage (Cookie BFF)", () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    clearTokens();
   });
 
   it("throws when useAuth is called outside AuthProvider", () => {
@@ -51,53 +40,17 @@ describe("AuthContext and LoginPage", () => {
     spy.mockRestore();
   });
 
-  it("clears tokens when hydrate refresh succeeds but /v1/auth/me fails", async () => {
-    setTokens("old-jwt", "refresh-1");
-
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input instanceof Request ? input : new Request(input);
-      const url = new URL(req.url, "http://localhost:8080");
-      if (url.pathname === "/v1/auth/refresh") {
-        return jsonResp({
-          access_token: "new-jwt",
-          token_type: "Bearer",
-          expires_in: 900,
-          refresh_token: "refresh-2",
-        });
-      }
-      if (url.pathname === "/v1/auth/me") {
-        return jsonResp({ code: "internal", message: "boom" }, 500);
-      }
-      return new Response("not found", { status: 404 });
-    });
-
-    renderWithProviders(<AuthProbe />, { withAuth: true });
-
-    expect(await screen.findByTestId("user-name")).toHaveTextContent("anonymous");
-    expect(getAccessToken()).toBeNull();
-    expect(getStoredRefreshToken()).toBeNull();
-  });
-
-  it("handles logout by revoking refresh token and clearing local state", async () => {
+  it("hydrates from /bff/auth/session and handles /bff/auth/logout", async () => {
     const user = userEvent.setup();
-    setTokens("jwt-1", "refresh-1");
     let logoutCalled = false;
 
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input instanceof Request ? input : new Request(input);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const req = input instanceof Request ? input : new Request(input, init);
       const url = new URL(req.url, "http://localhost:8080");
-      if (url.pathname === "/v1/auth/refresh") {
-        return jsonResp({
-          access_token: "jwt-2",
-          token_type: "Bearer",
-          expires_in: 900,
-          refresh_token: "refresh-2",
-        });
+      if (url.pathname === "/bff/auth/session") {
+        return jsonResp({ user: STEWARD_USER });
       }
-      if (url.pathname === "/v1/auth/me") {
-        return jsonResp(STEWARD_USER);
-      }
-      if (url.pathname === "/v1/auth/logout" && req.method === "POST") {
+      if (url.pathname === "/bff/auth/logout" && req.method === "POST") {
         logoutCalled = true;
         return new Response(null, { status: 204 });
       }
@@ -115,17 +68,18 @@ describe("AuthContext and LoginPage", () => {
       expect(screen.getByTestId("user-name")).toHaveTextContent("anonymous");
     });
     expect(logoutCalled).toBe(true);
-    expect(getAccessToken()).toBeNull();
-    expect(getStoredRefreshToken()).toBeNull();
   });
 
   it("surfaces login API error and request_id on LoginPage", async () => {
     const user = userEvent.setup();
 
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input instanceof Request ? input : new Request(input);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const req = input instanceof Request ? input : new Request(input, init);
       const url = new URL(req.url, "http://localhost:8080");
-      if (url.pathname === "/v1/auth/login") {
+      if (url.pathname === "/bff/auth/session") {
+        return new Response("unauth", { status: 401 });
+      }
+      if (url.pathname === "/bff/auth/login") {
         return jsonResp(
           {
             code: "unauthorized",
@@ -148,39 +102,11 @@ describe("AuthContext and LoginPage", () => {
     expect(screen.getByText(/request_id: req-xyz-99/)).toBeInTheDocument();
   });
 
-  it("clears tokens when login succeeds but /v1/auth/me fails", async () => {
-    const user = userEvent.setup();
-
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input instanceof Request ? input : new Request(input);
-      const url = new URL(req.url, "http://localhost:8080");
-      if (url.pathname === "/v1/auth/login") {
-        return jsonResp({
-          access_token: "jwt-1",
-          token_type: "Bearer",
-          expires_in: 900,
-          refresh_token: "refresh-1",
-        });
-      }
-      if (url.pathname === "/v1/auth/me") {
-        return jsonResp({ code: "internal", message: "db error" }, 500);
-      }
-      return new Response("not found", { status: 404 });
-    });
-
-    renderWithProviders(<LoginPage />, { withAuth: true });
-
-    await user.type(screen.getByLabelText(/Email/i), "elrond@rivendell.elf");
-    await user.type(screen.getByLabelText(/Password/i), "mithril-steward-secret");
-    await user.click(screen.getByRole("button", { name: /Sign In/i }));
-
-    expect(
-      await screen.findByText(/Authenticated, but failed to load identity profile/i),
-    ).toBeInTheDocument();
-    expect(getAccessToken()).toBeNull();
-  });
-
   it("redirects unauthenticated user from RequireRole to /login", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("unauth", { status: 401 }),
+    );
+
     renderWithProviders(
       <Routes>
         <Route

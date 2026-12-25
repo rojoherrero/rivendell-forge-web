@@ -10,13 +10,10 @@ import {
 import { Navigate, useLocation } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  clearTokens,
-  extractApiError,
-  getStoredRefreshToken,
-  identityClient,
-  refreshSession,
+  bffLogin,
+  bffLogout,
+  bffSession,
   setOnSessionExpired,
-  setTokens,
   type Identity,
   type Role,
 } from "../api/client";
@@ -40,7 +37,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
 
   const clearSessionState = useCallback(() => {
-    clearTokens();
     setUser(null);
     queryClient.clear();
   }, [queryClient]);
@@ -53,25 +49,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     async function hydrate() {
-      if (!getStoredRefreshToken()) {
-        if (active) setIsLoading(false);
-        return;
-      }
-
-      const refreshed = await refreshSession();
-      if (!refreshed) {
-        if (active) setIsLoading(false);
-        return;
-      }
-
-      const { data, error } = await identityClient.GET("/v1/auth/me");
+      const sessionUser = await bffSession();
       if (active) {
-        if (!error && data) {
-          setUser(data);
-        } else {
-          clearTokens();
-          setUser(null);
-        }
+        setUser(sessionUser);
         setIsLoading(false);
       }
     }
@@ -82,34 +62,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
-    const { data, error } = await identityClient.POST("/v1/auth/login", {
-      body: { email, password },
-    });
-    if (error || !data) {
-      const info = extractApiError(error, "Invalid email or password");
-      const err = new Error(info.message) as Error & { requestId?: string };
-      err.requestId = info.requestId;
-      throw err;
-    }
-
-    setTokens(data.access_token, data.refresh_token);
-
-    const meRes = await identityClient.GET("/v1/auth/me");
-    if (meRes.error || !meRes.data) {
-      clearTokens();
-      throw new Error("Authenticated, but failed to load identity profile");
-    }
-    setUser(meRes.data);
+    const loggedInUser = await bffLogin(email, password);
+    setUser(loggedInUser);
   }, []);
 
   const logout = useCallback(async () => {
-    const refreshToken = getStoredRefreshToken();
     try {
-      if (refreshToken) {
-        await identityClient.POST("/v1/auth/logout", {
-          body: { refresh_token: refreshToken },
-        });
-      }
+      await bffLogout();
     } finally {
       clearSessionState();
     }

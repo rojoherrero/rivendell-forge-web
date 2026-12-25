@@ -13,8 +13,6 @@ export type IdentityStatus = IdentityComponents["schemas"]["IdentityStatus"];
 export type Identity = IdentityComponents["schemas"]["Identity"];
 export type IdentityListResponse =
   IdentityComponents["schemas"]["IdentityListResponse"];
-export type TokenPairResponse =
-  IdentityComponents["schemas"]["TokenPairResponse"];
 
 export interface ApiErrorInfo {
   code: string;
@@ -22,50 +20,32 @@ export interface ApiErrorInfo {
   requestId?: string;
 }
 
-const REFRESH_TOKEN_STORAGE_KEY = "rivendell.forge.refresh_token";
-const UNAUTHENTICATED_PATHS = new Set([
+export interface AggregatedHealth {
+  status: "ok" | "degraded";
+  services: {
+    identity: boolean;
+    smiths: boolean;
+    materials: boolean;
+    commissions: boolean;
+  };
+}
+
+const CSRF_HEADER = "X-Forge-CSRF";
+const CSRF_VALUE = "1";
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const AUTH_SESSION_PATHS = new Set([
+  "/bff/auth/login",
+  "/bff/auth/logout",
+  "/bff/auth/session",
   "/v1/auth/login",
   "/v1/auth/refresh",
   "/v1/auth/logout",
-  "/.well-known/jwks.json",
 ]);
 
-let accessTokenMemory: string | null = null;
-let inflightRefresh: Promise<boolean> | null = null;
 let sessionExpiredHandler: (() => void) | null = null;
 
 export function setOnSessionExpired(handler: (() => void) | null) {
   sessionExpiredHandler = handler;
-}
-
-export function getAccessToken(): string | null {
-  return accessTokenMemory;
-}
-
-export function getStoredRefreshToken(): string | null {
-  try {
-    return window.sessionStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-export function setTokens(accessToken: string, refreshToken: string) {
-  accessTokenMemory = accessToken;
-  try {
-    window.sessionStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, refreshToken);
-  } catch {
-    // Ignore storage errors in restricted contexts.
-  }
-}
-
-export function clearTokens() {
-  accessTokenMemory = null;
-  try {
-    window.sessionStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
-  } catch {
-    // Ignore storage errors in restricted contexts.
-  }
 }
 
 function resolveOrigin(): string {
@@ -85,128 +65,54 @@ export function getApiOrigin(): string {
   return API_ORIGIN;
 }
 
-/**
- * Single-flight refresh token rotation against `POST /v1/auth/refresh`.
- * Concurrent 401 responses share one in-flight rotation so the refresh token
- * family reuse detector in `identity` is never tripped by parallel requests.
- */
-export async function refreshSession(): Promise<boolean> {
-  if (inflightRefresh) {
-    return inflightRefresh;
-  }
-
-  const refreshToken = getStoredRefreshToken();
-  if (!refreshToken) {
-    clearTokens();
-    return false;
-  }
-
-  inflightRefresh = (async () => {
-    try {
-      const res = await fetch(`${API_ORIGIN}/v1/auth/refresh`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ refresh_token: refreshToken }),
-      });
-
-      if (!res.ok) {
-        clearTokens();
-        sessionExpiredHandler?.();
-        return false;
-      }
-
-      const data = (await res.json()) as TokenPairResponse;
-      setTokens(data.access_token, data.refresh_token);
-      return true;
-    } catch {
-      return false;
-    } finally {
-      inflightRefresh = null;
-    }
-  })();
-
-  return inflightRefresh;
-}
-
-const RETRIED_HEADER = "X-Forge-Auth-Retried";
-
-function isUnauthenticatedUrl(url: string): boolean {
+function isAuthSessionUrl(url: string): boolean {
   try {
-    return UNAUTHENTICATED_PATHS.has(new URL(url, API_ORIGIN).pathname);
+    return AUTH_SESSION_PATHS.has(new URL(url, API_ORIGIN).pathname);
   } catch {
     return false;
   }
 }
 
+function applyCsrfHeader(req: Request) {
+  if (
+    MUTATING_METHODS.has(req.method.toUpperCase()) &&
+    !req.headers.has(CSRF_HEADER)
+  ) {
+    req.headers.set(CSRF_HEADER, CSRF_VALUE);
+  }
+}
+
 /**
  * Framework-agnostic fetch wrapper for WebAssembly / imperative remotes.
- * Injects the Bearer access token and participates in the Host's single-flight
- * 401 refresh-token rotation lock.
+ * Relies on the BFF's HttpOnly `forge_session` cookie (zero tokens in JS/WASM),
+ * attaches the stateless `X-Forge-CSRF: 1` header on mutations, and notifies
+ * `AuthContext` if the edge gateway reports a 401 session expiry.
  */
 export async function authorizedFetch(
   input: RequestInfo | URL,
   init?: RequestInit,
 ): Promise<Response> {
-  const baseReq = new Request(input, init);
-  const skipAuth = isUnauthenticatedUrl(baseReq.url);
+  const req = new Request(input, { credentials: "same-origin", ...init });
+  applyCsrfHeader(req);
 
-  if (!skipAuth && accessTokenMemory && !baseReq.headers.has("Authorization")) {
-    baseReq.headers.set("Authorization", `Bearer ${accessTokenMemory}`);
+  const response = await globalThis.fetch(req);
+  if (response.status === 401 && !isAuthSessionUrl(req.url)) {
+    sessionExpiredHandler?.();
   }
-
-  const retryTemplate = !skipAuth ? baseReq.clone() : null;
-  const response = await globalThis.fetch(baseReq);
-
-  if (
-    response.status !== 401 ||
-    skipAuth ||
-    !retryTemplate ||
-    baseReq.headers.get(RETRIED_HEADER) === "1"
-  ) {
-    return response;
-  }
-
-  const refreshed = await refreshSession();
-  if (!refreshed || !accessTokenMemory) {
-    return response;
-  }
-
-  retryTemplate.headers.set("Authorization", `Bearer ${accessTokenMemory}`);
-  retryTemplate.headers.set(RETRIED_HEADER, "1");
-  return globalThis.fetch(retryTemplate);
+  return response;
 }
 
 function createAuthMiddleware(): Middleware {
   return {
-    async onRequest({ request, schemaPath }) {
-      if (UNAUTHENTICATED_PATHS.has(schemaPath)) {
-        return request;
-      }
-      if (accessTokenMemory) {
-        request.headers.set("Authorization", `Bearer ${accessTokenMemory}`);
-      }
+    async onRequest({ request }) {
+      applyCsrfHeader(request);
       return request;
     },
-    async onResponse({ request, response, schemaPath }) {
-      if (
-        response.status !== 401 ||
-        UNAUTHENTICATED_PATHS.has(schemaPath) ||
-        request.headers.get(RETRIED_HEADER) === "1"
-      ) {
-        return response;
+    async onResponse({ response, schemaPath }) {
+      if (response.status === 401 && !AUTH_SESSION_PATHS.has(schemaPath)) {
+        sessionExpiredHandler?.();
       }
-
-      const refreshed = await refreshSession();
-      if (!refreshed || !accessTokenMemory) {
-        return response;
-      }
-
-      const retryReq = request.clone();
-      retryReq.headers.set("Authorization", `Bearer ${accessTokenMemory}`);
-      retryReq.headers.set(RETRIED_HEADER, "1");
-      return fetch(retryReq);
+      return response;
     },
   };
 }
@@ -222,6 +128,7 @@ export function createAuthenticatedClient<Paths extends object>(
 ): Client<Paths> {
   const client = createClient<Paths>({
     baseUrl: API_ORIGIN,
+    credentials: "same-origin",
     fetch: (req) => globalThis.fetch(req),
     ...options,
   });
@@ -246,17 +153,93 @@ export function extractApiError(
   return { code: "error", message: fallback };
 }
 
-export async function checkServiceHealth(
-  path:
-    | "/health/identity"
-    | "/health/smiths"
-    | "/health/materials"
-    | "/health/commissions",
-): Promise<boolean> {
+export async function bffLogin(
+  email: string,
+  password: string,
+): Promise<Identity> {
+  const res = await globalThis.fetch(`${API_ORIGIN}/bff/auth/login`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json",
+      [CSRF_HEADER]: CSRF_VALUE,
+    },
+    body: JSON.stringify({ email, password }),
+  });
+
+  if (!res.ok) {
+    let payload: unknown = null;
+    try {
+      payload = await res.json();
+    } catch {
+      payload = null;
+    }
+    const info = extractApiError(payload, "Invalid email or password");
+    const err = new Error(info.message) as Error & { requestId?: string };
+    err.requestId = info.requestId;
+    throw err;
+  }
+
+  const data = (await res.json()) as { user?: Identity };
+  if (!data?.user) {
+    throw new Error("Authenticated, but failed to load identity profile");
+  }
+  return data.user;
+}
+
+export async function bffSession(): Promise<Identity | null> {
   try {
-    const res = await fetch(`${API_ORIGIN}${path}`, { method: "GET" });
-    return res.ok;
+    const res = await globalThis.fetch(`${API_ORIGIN}/bff/auth/session`, {
+      method: "GET",
+      credentials: "same-origin",
+    });
+    if (!res.ok) {
+      return null;
+    }
+    const data = (await res.json()) as { user?: Identity };
+    return data?.user ?? null;
   } catch {
-    return false;
+    return null;
+  }
+}
+
+export async function bffLogout(): Promise<void> {
+  await globalThis.fetch(`${API_ORIGIN}/bff/auth/logout`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      [CSRF_HEADER]: CSRF_VALUE,
+    },
+  });
+}
+
+export async function fetchAggregatedHealth(): Promise<AggregatedHealth> {
+  try {
+    const res = await globalThis.fetch(`${API_ORIGIN}/bff/health`, {
+      method: "GET",
+      credentials: "same-origin",
+    });
+    if (!res.ok) {
+      return {
+        status: "degraded",
+        services: {
+          identity: false,
+          smiths: false,
+          materials: false,
+          commissions: false,
+        },
+      };
+    }
+    return (await res.json()) as AggregatedHealth;
+  } catch {
+    return {
+      status: "degraded",
+      services: {
+        identity: false,
+        smiths: false,
+        materials: false,
+        commissions: false,
+      },
+    };
   }
 }

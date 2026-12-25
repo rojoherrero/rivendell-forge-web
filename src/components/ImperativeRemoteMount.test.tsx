@@ -1,9 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { clearTokens, setTokens } from "../api/client";
 import { AuthProvider } from "../auth/AuthContext";
 import { ToastProvider } from "./ToastContext";
 import { ImperativeRemoteMount } from "./ImperativeRemoteMount";
@@ -17,34 +16,20 @@ import {
 import type { ForgeImperativeRemote, ForgeShellBridge } from "../shell/bridge";
 
 describe("ImperativeRemoteMount (WASM / framework-agnostic contract)", () => {
-  beforeEach(() => {
-    clearTokens();
-  });
-
   afterEach(() => {
     vi.restoreAllMocks();
-    clearTokens();
   });
 
   it("mounts a WASM-style imperative remote, bridges auth/fetch/toast/navigate/query, and cleans up on unmount", async () => {
-    setTokens("wasm-jwt", "wasm-refresh");
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input instanceof Request ? input : new Request(input);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const req = input instanceof Request ? input : new Request(input, init);
       const url = new URL(req.url, "http://localhost:8080");
-      if (url.pathname === "/v1/auth/refresh") {
-        return jsonResp({
-          access_token: "wasm-jwt-2",
-          token_type: "Bearer",
-          expires_in: 900,
-          refresh_token: "wasm-refresh-2",
-        });
-      }
-      if (url.pathname === "/v1/auth/me") {
-        return jsonResp(STEWARD_USER);
+      if (url.pathname === "/bff/auth/session") {
+        return jsonResp({ user: STEWARD_USER });
       }
       if (url.pathname === "/v1/commissions") {
         return jsonResp({
-          authHeader: req.headers.get("Authorization"),
+          csrfHeader: req.headers.get("X-Forge-CSRF"),
           items: [],
         });
       }
@@ -61,7 +46,7 @@ describe("ImperativeRemoteMount (WASM / framework-agnostic contract)", () => {
         const unsubscribe = bridge.subscribeAuth((snap) => {
           authUpdates.push(snap.user?.display_name ?? null);
         });
-        container.innerHTML = `<div data-testid="wasm-panel">Rust WASM Commissions</div>`;
+        container.innerHTML = `<div data-testid="wasm-panel">Go WASM Commissions</div>`;
         return () => {
           unsubscribe();
           container.innerHTML = "";
@@ -99,7 +84,7 @@ describe("ImperativeRemoteMount (WASM / framework-agnostic contract)", () => {
     );
 
     expect(await screen.findByTestId("wasm-panel")).toHaveTextContent(
-      "Rust WASM Commissions",
+      "Go WASM Commissions",
     );
 
     await waitFor(() => {
@@ -109,17 +94,17 @@ describe("ImperativeRemoteMount (WASM / framework-agnostic contract)", () => {
     expect(authUpdates).toContain("Elrond");
     expect(bridge.getApiOrigin()).toMatch(/^http/);
 
-    // Verify authorizedFetch sends Bearer token through Host single-flight layer
+    // Verify authorizedFetch attaches X-Forge-CSRF on mutations (BFF cookie mode)
     const res = await bridge.authorizedFetch(
       `${bridge.getApiOrigin()}/v1/commissions`,
+      { method: "POST" },
     );
     expect(res.ok).toBe(true);
     expect(await res.json()).toEqual({
-      authHeader: "Bearer wasm-jwt-2",
+      csrfHeader: "1",
       items: [],
     });
 
-    // Verify toast & TanStack Query cache invalidation
     act(() => {
       bridge.pushToast("success", "Commission forged", "Via WASM bridge");
     });
@@ -128,7 +113,6 @@ describe("ImperativeRemoteMount (WASM / framework-agnostic contract)", () => {
     await bridge.invalidateQueries(["commissions"]);
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["commissions"] });
 
-    // Verify Host router navigation from inside WASM remote
     act(() => {
       bridge.navigate("/smiths");
     });
@@ -140,6 +124,9 @@ describe("ImperativeRemoteMount (WASM / framework-agnostic contract)", () => {
 
   it("forwards async WASM load errors to RemoteErrorBoundary", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("unauth", { status: 401 }),
+    );
 
     const queryClient = createTestQueryClient();
     render(
@@ -171,6 +158,9 @@ describe("ImperativeRemoteMount (WASM / framework-agnostic contract)", () => {
 
   it("retries loading an imperative remote with incremented attempt on recovery", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("unauth", { status: 401 }),
+    );
     const user = userEvent.setup();
     const attempts: number[] = [];
 
