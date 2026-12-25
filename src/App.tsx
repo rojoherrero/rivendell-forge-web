@@ -1,10 +1,12 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider, RequireAuth, RequireRole } from "./auth/AuthContext";
+import { ImperativeRemoteRoute } from "./components/ImperativeRemoteRoute";
 import { Layout } from "./components/Layout";
 import { RemoteRoute } from "./components/RemoteRoute";
 import { ToastProvider } from "./components/ToastContext";
 import { LoginPage } from "./pages/LoginPage";
+import { loadCommerceRemote } from "./remotes/commerce";
 
 const loadSmithsPage = () =>
   import("mf_workforce/SmithsPage").then((m) => ({ default: m.SmithsPage }));
@@ -55,6 +57,15 @@ export function AppRoutes() {
           path="/materials"
           element={
             <RemoteRoute remoteName="Materials Vault" load={loadMaterialsPage} />
+          }
+        />
+        <Route
+          path="/commissions"
+          element={
+            <ImperativeRemoteRoute
+              remoteName="Commissions"
+              load={loadCommerceRemote}
+            />
           }
         />
         <Route

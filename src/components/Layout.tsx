@@ -1,6 +1,14 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Flame, Gem, Hammer, LogOut, Shield, UserCheck } from "lucide-react";
+import {
+  Flame,
+  Gem,
+  Hammer,
+  LogOut,
+  ScrollText,
+  Shield,
+  UserCheck,
+} from "lucide-react";
 import { checkServiceHealth } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { RoleBadge } from "./Badges";
@@ -23,6 +31,13 @@ function ServiceHealthPill() {
   const materialsHealth = useQuery({
     queryKey: ["health", "materials"],
     queryFn: () => checkServiceHealth("/health/materials"),
+    refetchInterval: 30_000,
+    retry: false,
+  });
+
+  const commissionsHealth = useQuery({
+    queryKey: ["health", "commissions"],
+    queryFn: () => checkServiceHealth("/health/commissions"),
     refetchInterval: 30_000,
     retry: false,
   });
@@ -76,6 +91,19 @@ function ServiceHealthPill() {
                 : "..."}
           </span>
         </div>
+        <div className="flex items-center justify-between">
+          <span>Commissions (Go)</span>
+          <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
+            <span
+              className={`h-2 w-2 rounded-full ${dot(commissionsHealth.data)}`}
+            />
+            {commissionsHealth.data === true
+              ? "ready"
+              : commissionsHealth.data === false
+                ? "degraded"
+                : "..."}
+          </span>
+        </div>
       </div>
     </div>
   );
@@ -117,6 +145,10 @@ export function Layout() {
             <NavLink to="/materials" className={navLinkClass}>
               <Gem className="h-4 w-4" />
               Materials Vault
+            </NavLink>
+            <NavLink to="/commissions" className={navLinkClass}>
+              <ScrollText className="h-4 w-4" />
+              Commissions
             </NavLink>
             <NavLink to="/me" className={navLinkClass}>
               <UserCheck className="h-4 w-4" />

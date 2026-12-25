@@ -9,6 +9,17 @@ import { ToastProvider } from "./components/ToastContext";
 import { clearTokens, setTokens } from "./api/client";
 import { jsonResp, SMITH_USER, STEWARD_USER } from "./test/testUtils";
 
+vi.mock("./remotes/commerce", () => ({
+  loadCommerceRemote: async () => ({
+    mount(container: HTMLElement) {
+      container.innerHTML = `<section><h2>Commissions</h2><p>Go + WebAssembly mf_commerce remote</p></section>`;
+      return () => {
+        container.innerHTML = "";
+      };
+    },
+  }),
+}));
+
 function renderApp(initialEntries: string[]) {
   const qc = createAppQueryClient();
   return render(
@@ -55,7 +66,8 @@ describe("Rivendell Forge App Shell (Host)", () => {
       if (
         url.pathname === "/health/identity" ||
         url.pathname === "/health/smiths" ||
-        url.pathname === "/health/materials"
+        url.pathname === "/health/materials" ||
+        url.pathname === "/health/commissions"
       ) {
         return jsonResp({ status: "ok" });
       }
@@ -78,6 +90,12 @@ describe("Rivendell Forge App Shell (Host)", () => {
     expect(
       await screen.findByRole("heading", { name: "Materials Vault" }),
     ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: /Commissions/i }));
+    expect(
+      await screen.findByRole("heading", { name: "Commissions" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Commissions (Go)")).toBeInTheDocument();
 
     await user.click(screen.getByRole("link", { name: /My Workbench/i }));
     expect(
@@ -111,7 +129,8 @@ describe("Rivendell Forge App Shell (Host)", () => {
       if (
         url.pathname === "/health/identity" ||
         url.pathname === "/health/smiths" ||
-        url.pathname === "/health/materials"
+        url.pathname === "/health/materials" ||
+        url.pathname === "/health/commissions"
       ) {
         return jsonResp({ status: "ok" });
       }

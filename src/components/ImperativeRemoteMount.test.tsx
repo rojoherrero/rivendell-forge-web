@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { clearTokens, setTokens } from "../api/client";
 import { AuthProvider } from "../auth/AuthContext";
 import { ToastProvider } from "./ToastContext";
 import { ImperativeRemoteMount } from "./ImperativeRemoteMount";
+import { ImperativeRemoteRoute } from "./ImperativeRemoteRoute";
 import { RemoteErrorBoundary } from "./RemoteErrorBoundary";
 import {
   createTestQueryClient,
@@ -165,5 +167,50 @@ describe("ImperativeRemoteMount (WASM / framework-agnostic contract)", () => {
     expect(
       screen.getByText(/wasm instantiateStreaming failed/i),
     ).toBeInTheDocument();
+  });
+
+  it("retries loading an imperative remote with incremented attempt on recovery", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const user = userEvent.setup();
+    const attempts: number[] = [];
+
+    const load = async (attempt: number): Promise<ForgeImperativeRemote> => {
+      attempts.push(attempt);
+      if (attempt === 0) {
+        throw new Error("mf-commerce temporarily down");
+      }
+      return {
+        mount(container) {
+          container.innerHTML = `<div data-testid="recovered">Recovered Go WASM</div>`;
+          return () => {
+            container.innerHTML = "";
+          };
+        },
+      };
+    };
+
+    const queryClient = createTestQueryClient();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <MemoryRouter initialEntries={["/commissions"]}>
+            <AuthProvider>
+              <ImperativeRemoteRoute remoteName="Commissions" load={load} />
+            </AuthProvider>
+          </MemoryRouter>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(
+      await screen.findByText(/Commissions is temporarily unavailable/i),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Retry Module/i }));
+
+    expect(await screen.findByTestId("recovered")).toHaveTextContent(
+      "Recovered Go WASM",
+    );
+    expect(attempts).toEqual([0, 1]);
   });
 });

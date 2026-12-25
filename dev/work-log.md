@@ -21,3 +21,18 @@ Chronological record of completed slices, refactors, verification results, and m
 - **Tests & Coverage (`make coverage`):** **22/22** unit tests passing; **95.83%** line/statement coverage (88.78% branches, 95.38% functions); max source file **258 LOC** (`src/api/client.ts`).
 - **Quality Gates:** `make typecheck`, `make lint`, `make build`, and `make build-image` (`9.84 MB` OCI image, ~9.9 MB runtime RAM) all green.
 - **Live Verification:** Confirmed identical shared ESM chunk hashes between `index.html` and `/remoteEntry.js`, `no-cache` on entrypoints, `immutable` on hashed assets, SPA fallback on client routes, and full-stack E2E on `http://localhost:8080`.
+
+
+---
+
+## 2026-12-25 — Slice 8.2: Commerce MFE Route (`/commissions`) & Commissions Health Pill
+
+### Summary of Changes
+- Added `src/components/ImperativeRemoteRoute.tsx` wrapping `<RemoteErrorBoundary>` + `<ImperativeRemoteMount>` with retry attempt state so recovering from a stopped WASM remote bypasses browser ESM rejection caching (`?retry=<n>`).
+- Added `src/remotes/commerce.ts` (`loadCommerceRemote`) loading `/mf/commerce/entry.js` and registered the `/commissions` route in `src/App.tsx`.
+- Added the **Commissions** sidebar nav link and live **Commissions (Go)** health dot (`/health/commissions`) in `src/components/Layout.tsx` and extended `checkServiceHealth` in `src/api/client.ts`.
+- Expanded `src/App.test.tsx` and `src/components/ImperativeRemoteMount.test.tsx` to verify `/commissions` routing, health dot, and retry recovery.
+
+### Metrics & Verification
+- **Tests & Coverage (`make coverage`):** **23/23** tests passing; **95.93%** line coverage (`ImperativeRemoteRoute.tsx` at 100%).
+- **Quality Gates & Image:** `make typecheck`, `make lint`, `make build`, and `make build-image` (**9.85 MB** rootless SWS v3 image) all green; verified live on `http://localhost:8080`.

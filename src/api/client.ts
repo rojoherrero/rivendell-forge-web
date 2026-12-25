@@ -247,7 +247,11 @@ export function extractApiError(
 }
 
 export async function checkServiceHealth(
-  path: "/health/identity" | "/health/smiths" | "/health/materials",
+  path:
+    | "/health/identity"
+    | "/health/smiths"
+    | "/health/materials"
+    | "/health/commissions",
 ): Promise<boolean> {
   try {
     const res = await fetch(`${API_ORIGIN}${path}`, { method: "GET" });
