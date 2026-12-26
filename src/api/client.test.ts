@@ -1,15 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { paths as IdentityPaths } from "./gen/identity";
 import {
-  authorizedFetch,
   bffLogin,
   bffLogout,
   bffSession,
+  fetchAggregatedHealth,
+} from "./bff";
+import {
+  authorizedFetch,
   createAuthenticatedClient,
   extractApiError,
-  fetchAggregatedHealth,
   getApiOrigin,
   getAuthMiddleware,
-  identityClient,
   setOnSessionExpired,
 } from "./client";
 import { jsonResp, STEWARD_USER } from "../test/testUtils";
@@ -27,7 +29,7 @@ describe("BFF cookie API client & CSRF middleware", () => {
   it("attaches X-Forge-CSRF header on mutating openapi-fetch and authorizedFetch requests", async () => {
     expect(getApiOrigin()).toMatch(/^http/);
     expect(getAuthMiddleware()).toBeDefined();
-    expect(createAuthenticatedClient()).toBeDefined();
+    const client = createAuthenticatedClient<IdentityPaths>();
 
     const seenHeaders: Array<{ method: string; csrf: string | null }> = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -39,7 +41,7 @@ describe("BFF cookie API client & CSRF middleware", () => {
       return jsonResp({ ok: true });
     });
 
-    await identityClient.GET("/v1/identities");
+    await client.GET("/v1/identities");
     await authorizedFetch(`${getApiOrigin()}/v1/commissions`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -55,6 +57,7 @@ describe("BFF cookie API client & CSRF middleware", () => {
   it("triggers sessionExpired callback on 401 from protected endpoints", async () => {
     const onExpired = vi.fn();
     setOnSessionExpired(onExpired);
+    const client = createAuthenticatedClient<IdentityPaths>();
 
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       jsonResp({ code: "unauthorized", message: "expired" }, 401),
@@ -64,7 +67,7 @@ describe("BFF cookie API client & CSRF middleware", () => {
     expect(res.status).toBe(401);
     expect(onExpired).toHaveBeenCalledTimes(1);
 
-    await identityClient.GET("/v1/identities");
+    await client.GET("/v1/identities");
     expect(onExpired).toHaveBeenCalledTimes(2);
   });
 
@@ -77,6 +80,12 @@ describe("BFF cookie API client & CSRF middleware", () => {
         const body = (await req.json()) as { password: string };
         if (body.password === "good") {
           return jsonResp({ user: STEWARD_USER });
+        }
+        if (body.password === "empty-user") {
+          return jsonResp({});
+        }
+        if (body.password === "non-json") {
+          return new Response("bad gateway", { status: 502 });
         }
         return jsonResp(
           { code: "unauthorized", message: "Bad creds", request_id: "req-1" },
@@ -93,10 +102,18 @@ describe("BFF cookie API client & CSRF middleware", () => {
       return new Response("not found", { status: 404 });
     });
 
-    expect(await bffLogin("elrond@rivendell.elf", "good")).toEqual(STEWARD_USER);
+    expect(await bffLogin("elrond@rivendell.elf", "good")).toEqual(
+      STEWARD_USER,
+    );
     await expect(
       bffLogin("elrond@rivendell.elf", "bad"),
     ).rejects.toMatchObject({ message: "Bad creds", requestId: "req-1" });
+    await expect(
+      bffLogin("elrond@rivendell.elf", "non-json"),
+    ).rejects.toMatchObject({ message: "Invalid email or password" });
+    await expect(
+      bffLogin("elrond@rivendell.elf", "empty-user"),
+    ).rejects.toThrow(/failed to load identity profile/i);
     expect(await bffSession()).toEqual(STEWARD_USER);
     await bffLogout();
   });

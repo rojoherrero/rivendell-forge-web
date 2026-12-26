@@ -15,10 +15,10 @@ Always consult sibling `../rivendell-forge-docs/` before changing contracts or f
 
 ## Module Layout
 
-- `src/api/` — Generated `identity.d.ts` OpenAPI types + single-flight `401` refresh middleware, `createAuthenticatedClient`, `authorizedFetch` (for WASM remotes), `extractApiError`, and backend health probes (`client.ts`).
+- `src/api/` — Generated `identity.d.ts` OpenAPI types + federated `forge_shell/api` SDK (`client.ts`) and Host-only BFF session/health endpoints (`bff.ts`).
 - `src/auth/` — Session hydration, login/logout, RBAC guards (`AuthContext.tsx`).
 - `src/shell/` — Thin federated SDK facades (`auth.ts`, `toast.ts`, `api.ts`, `ui.ts`, `bridge.ts`) exposed as `forge_shell/*` via `@module-federation/vite`.
-- `src/components/` — App shell chrome & shared cross-domain primitives (`Layout.tsx`, `Badges.tsx`, `ToastContext.tsx`, `ModalShell.tsx`, `DrawerShell.tsx`, `RemoteErrorBoundary.tsx`, `RemoteRoute.tsx`, `ImperativeRemoteMount.tsx`).
+- `src/components/` — App shell chrome & shared cross-domain primitives (`Layout.tsx`, `ServiceHealthPill.tsx`, `Badges.tsx`, `ToastContext.tsx`, `ModalShell.tsx`, `RemoteErrorBoundary.tsx`, `RemoteRoute.tsx`, `ImperativeRemoteMount.tsx`).
 - `src/remotes/` — TypeScript declarations for federated remote pages (`remotes.d.ts`).
 - `src/contracts/` — Synced Tailwind v4 Twilight Forge tokens (`twilight-forge-theme.css` via `make gen-contracts`).
 - `src/pages/` — Host-owned pages only (`LoginPage.tsx`). Domain pages live in sibling `rivendell-forge-mf-*` repos.

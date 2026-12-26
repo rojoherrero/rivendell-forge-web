@@ -9,10 +9,8 @@ import {
 } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
+import { bffLogin, bffLogout, bffSession } from "../api/bff";
 import {
-  bffLogin,
-  bffLogout,
-  bffSession,
   setOnSessionExpired,
   type Identity,
   type Role,

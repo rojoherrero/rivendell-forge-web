@@ -3,16 +3,11 @@ import createClient, {
   type ClientOptions,
   type Middleware,
 } from "openapi-fetch";
-import type {
-  components as IdentityComponents,
-  paths as IdentityPaths,
-} from "./gen/identity";
+import type { components as IdentityComponents } from "./gen/identity";
 
 export type Role = IdentityComponents["schemas"]["Role"];
 export type IdentityStatus = IdentityComponents["schemas"]["IdentityStatus"];
 export type Identity = IdentityComponents["schemas"]["Identity"];
-export type IdentityListResponse =
-  IdentityComponents["schemas"]["IdentityListResponse"];
 
 export interface ApiErrorInfo {
   code: string;
@@ -20,18 +15,9 @@ export interface ApiErrorInfo {
   requestId?: string;
 }
 
-export interface AggregatedHealth {
-  status: "ok" | "degraded";
-  services: {
-    identity: boolean;
-    smiths: boolean;
-    materials: boolean;
-    commissions: boolean;
-  };
-}
+export const CSRF_HEADER = "X-Forge-CSRF";
+export const CSRF_VALUE = "1";
 
-const CSRF_HEADER = "X-Forge-CSRF";
-const CSRF_VALUE = "1";
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const AUTH_SESSION_PATHS = new Set([
   "/bff/auth/login",
@@ -136,8 +122,6 @@ export function createAuthenticatedClient<Paths extends object>(
   return client;
 }
 
-export const identityClient = createAuthenticatedClient<IdentityPaths>();
-
 export function extractApiError(
   error: unknown,
   fallback = "Unexpected error communicating with the Forge",
@@ -151,95 +135,4 @@ export function extractApiError(
     return { code, message, requestId };
   }
   return { code: "error", message: fallback };
-}
-
-export async function bffLogin(
-  email: string,
-  password: string,
-): Promise<Identity> {
-  const res = await globalThis.fetch(`${API_ORIGIN}/bff/auth/login`, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: {
-      "Content-Type": "application/json",
-      [CSRF_HEADER]: CSRF_VALUE,
-    },
-    body: JSON.stringify({ email, password }),
-  });
-
-  if (!res.ok) {
-    let payload: unknown = null;
-    try {
-      payload = await res.json();
-    } catch {
-      payload = null;
-    }
-    const info = extractApiError(payload, "Invalid email or password");
-    const err = new Error(info.message) as Error & { requestId?: string };
-    err.requestId = info.requestId;
-    throw err;
-  }
-
-  const data = (await res.json()) as { user?: Identity };
-  if (!data?.user) {
-    throw new Error("Authenticated, but failed to load identity profile");
-  }
-  return data.user;
-}
-
-export async function bffSession(): Promise<Identity | null> {
-  try {
-    const res = await globalThis.fetch(`${API_ORIGIN}/bff/auth/session`, {
-      method: "GET",
-      credentials: "same-origin",
-    });
-    if (!res.ok) {
-      return null;
-    }
-    const data = (await res.json()) as { user?: Identity };
-    return data?.user ?? null;
-  } catch {
-    return null;
-  }
-}
-
-export async function bffLogout(): Promise<void> {
-  await globalThis.fetch(`${API_ORIGIN}/bff/auth/logout`, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: {
-      [CSRF_HEADER]: CSRF_VALUE,
-    },
-  });
-}
-
-export async function fetchAggregatedHealth(): Promise<AggregatedHealth> {
-  try {
-    const res = await globalThis.fetch(`${API_ORIGIN}/bff/health`, {
-      method: "GET",
-      credentials: "same-origin",
-    });
-    if (!res.ok) {
-      return {
-        status: "degraded",
-        services: {
-          identity: false,
-          smiths: false,
-          materials: false,
-          commissions: false,
-        },
-      };
-    }
-    return (await res.json()) as AggregatedHealth;
-  } catch {
-    return {
-      status: "degraded",
-      services: {
-        identity: false,
-        smiths: false,
-        materials: false,
-        commissions: false,
-      },
-    };
-  }
 }

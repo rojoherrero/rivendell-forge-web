@@ -94,8 +94,8 @@ describe("AuthContext and LoginPage (Cookie BFF)", () => {
 
     renderWithProviders(<LoginPage />, { withAuth: true });
 
-    await user.type(screen.getByLabelText(/Email/i), "elrond@rivendell.elf");
-    await user.type(screen.getByLabelText(/Password/i), "wrong-passphrase");
+    await user.type(screen.getByLabelText(/^Email$/i), "elrond@rivendell.elf");
+    await user.type(screen.getByLabelText(/^Password$/i), "wrong-passphrase");
     await user.click(screen.getByRole("button", { name: /Sign In/i }));
 
     expect(await screen.findByText("Invalid credentials")).toBeInTheDocument();

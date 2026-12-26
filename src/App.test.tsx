@@ -72,9 +72,9 @@ describe("Rivendell Forge App Shell (Host)", () => {
       await screen.findByText(/The Forge of Rivendell/i),
     ).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText(/Email/i), "elrond@rivendell.elf");
+    await user.type(screen.getByLabelText(/^Email$/i), "elrond@rivendell.elf");
     await user.type(
-      screen.getByLabelText(/Password/i),
+      screen.getByLabelText(/^Password$/i),
       "mithril-steward-secret",
     );
     await user.click(screen.getByRole("button", { name: /Sign In/i }));
@@ -82,6 +82,12 @@ describe("Rivendell Forge App Shell (Host)", () => {
     expect(
       await screen.findByRole("heading", { name: "Forge Roster" }),
     ).toBeInTheDocument();
+
+    const healthPill = screen.getByRole("button", { name: "Service health" });
+    expect(await screen.findByText("Services 4/4")).toBeInTheDocument();
+    await user.click(healthPill);
+    expect(screen.getByRole("region", { name: "Forge Services status" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
 
     await user.click(screen.getByRole("link", { name: /Materials Vault/i }));
     expect(
@@ -92,7 +98,6 @@ describe("Rivendell Forge App Shell (Host)", () => {
     expect(
       await screen.findByRole("heading", { name: "Commissions" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Commissions (Go)")).toBeInTheDocument();
 
     await user.click(screen.getByRole("link", { name: /My Workbench/i }));
     expect(

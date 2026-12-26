@@ -51,3 +51,19 @@ Chronological record of completed slices, refactors, verification results, and m
 ### Metrics & Verification
 - **Tests & Coverage (`make coverage`):** **19/19** tests passing; **96.67%** line coverage (`AuthContext.tsx` **100%**, `Layout.tsx` **99.15%**).
 - **Quality Gates:** `make typecheck`, `make lint`, `make build`, and `make build-image` all green; verified live against Rust `rivendell-forge-gateway` on `http://localhost:8080`.
+
+
+---
+
+## 2026-12-26 — Slice 10 Wave 3: ModalShell Upgrade, Top-Right ServiceHealthPill, Editorial Login & Cleanups
+
+### Summary of Changes
+- **MFE Contracts Sync:** Synced `src/contracts/twilight-forge-theme.css` (`--color-mithril-400: #7f92ac`) via `make gen-contracts`.
+- **Centered Detail Modals & `DrawerShell` Retirement:** Upgraded `src/components/ModalShell.tsx` with `titleAdornment`, `size?: "md" | "lg" | "detail"` (`max-w-md`/`max-w-2xl`/`max-w-4xl`), sticky header + scrollable `max-h-[90vh]` body, `Escape`-key and backdrop-click dismissal, and body scroll lock; removed `src/components/DrawerShell.tsx` and its export from `src/shell/ui.ts`.
+- **Sticky Sidebar & Top-Right Service Health:** Extracted `src/components/ServiceHealthPill.tsx` (compact `● Services 4/4` top-right pill + click-to-toggle popover with outside-click/`Escape` dismissal and suffix-free service names `Identity`, `Smiths`, `Materials`, `Commissions`) and updated `src/components/Layout.tsx` to a sticky desktop sidebar (`md:sticky md:top-0 md:h-screen`).
+- **Editorial `/login` Polish:** Refined `src/pages/LoginPage.tsx` (235 LOC) into a two-column Twilight Forge Staff Console entryway with ambient glow, House of Elrond crest & pillar chips, password show/hide toggle, and a collapsible `"Local Development Access"` disclosure with one-click `"Fill Dev Steward"` helper.
+- **Cleanups:** Extracted Host-only BFF functions into `src/api/bff.ts`, dropped dead `identityClient`/`IdentityListResponse` from `src/api/client.ts`, tracked & cleared `ToastContext.tsx` `setTimeout` handles on manual dismiss/unmount, and added `dev` to `.containerignore`.
+
+### Metrics & Verification
+- **Tests & Coverage (`make coverage`):** **27/27** tests passing across 9 files; **98.3%** line/statement coverage (95.25% branches, 97.14% functions); max non-test prod file **235 LOC**.
+- **Quality Gates & Image:** `make typecheck`, `make lint`, `make build`, and `make build-image` (`localhost/rivendell-forge-web:local`) all green; zero `DrawerShell` references remain.

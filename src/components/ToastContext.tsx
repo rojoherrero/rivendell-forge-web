@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { CheckCircle2, AlertTriangle, Info, X } from "lucide-react";
 
 export type ToastTone = "success" | "error" | "info";
@@ -20,8 +28,14 @@ let nextToastId = 1;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const timersRef = useRef<Map<number, number>>(new Map());
 
   const dismiss = useCallback((id: number) => {
+    const timer = timersRef.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      timersRef.current.delete(id);
+    }
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
@@ -29,12 +43,22 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (tone: ToastTone, title: string, description?: string) => {
       const id = nextToastId++;
       setToasts((prev) => [...prev, { id, tone, title, description }]);
-      window.setTimeout(() => {
+      const timer = window.setTimeout(() => {
+        timersRef.current.delete(id);
         dismiss(id);
       }, 4500);
+      timersRef.current.set(id, timer);
     },
     [dismiss],
   );
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      timers.forEach((timer) => window.clearTimeout(timer));
+      timers.clear();
+    };
+  }, []);
 
   return (
     <ToastContext.Provider value={{ pushToast }}>
@@ -74,7 +98,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               type="button"
               onClick={() => dismiss(toast.id)}
               aria-label="Dismiss notification"
-              className="rounded-md p-0.5 text-mithril-500 transition hover:text-mithril-100"
+              className="rounded-md p-0.5 text-mithril-400 transition hover:text-mithril-100"
             >
               <X className="h-4 w-4" />
             </button>
