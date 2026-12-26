@@ -50,19 +50,28 @@ export function AppRoutes() {
         <Route
           path="/smiths"
           element={
-            <RemoteRoute remoteName="Forge Roster" load={loadSmithsPage} />
+            <RemoteRoute
+              key="smiths"
+              remoteName="Forge Roster"
+              load={loadSmithsPage}
+            />
           }
         />
         <Route
           path="/materials"
           element={
-            <RemoteRoute remoteName="Materials Vault" load={loadMaterialsPage} />
+            <RemoteRoute
+              key="materials"
+              remoteName="Materials Vault"
+              load={loadMaterialsPage}
+            />
           }
         />
         <Route
           path="/commissions"
           element={
             <ImperativeRemoteRoute
+              key="commissions"
               remoteName="Commissions"
               load={loadCommerceRemote}
             />
@@ -71,7 +80,11 @@ export function AppRoutes() {
         <Route
           path="/me"
           element={
-            <RemoteRoute remoteName="My Workbench" load={loadWorkbenchPage} />
+            <RemoteRoute
+              key="workbench"
+              remoteName="My Workbench"
+              load={loadWorkbenchPage}
+            />
           }
         />
         <Route
@@ -79,6 +92,7 @@ export function AppRoutes() {
           element={
             <RequireRole roles={["steward"]}>
               <RemoteRoute
+                key="identities"
                 remoteName="Steward Console"
                 load={loadIdentitiesPage}
               />

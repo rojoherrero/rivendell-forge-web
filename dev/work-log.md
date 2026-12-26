@@ -67,3 +67,7 @@ Chronological record of completed slices, refactors, verification results, and m
 ### Metrics & Verification
 - **Tests & Coverage (`make coverage`):** **27/27** tests passing across 9 files; **98.3%** line/statement coverage (95.25% branches, 97.14% functions); max non-test prod file **235 LOC**.
 - **Quality Gates & Image:** `make typecheck`, `make lint`, `make build`, and `make build-image` (`localhost/rivendell-forge-web:local`) all green; zero `DrawerShell` references remain.
+
+### Post-E2E Browser Regression Fixes
+- Cached `React.lazy` loaders per `(load, attempt)` in a module-level `WeakMap` in `src/components/RemoteRoute.tsx` and keyed each route in `src/App.tsx` to prevent React 19 + React Router v7 `startTransition` infinite Suspense loops (+ regression test in `src/components/RemoteRoute.test.tsx`).
+- Wired `src/contracts/mfe-css-layers.ts` (`mfeCssLayersPlugin`) in `vite.config.ts` and `Makefile` `gen-contracts` to prevent later-loaded MFE stylesheets from clobbering Host responsive `@media` rules (`98.3%` coverage, `29/29` tests, verified live in headless Chrome).

@@ -24,7 +24,8 @@ gen-api:
 
 gen-contracts:
 	mkdir -p src/contracts && \
-	cp "$(CONTRACTS_SRC)/twilight-forge-theme.css" src/contracts/twilight-forge-theme.css
+	cp "$(CONTRACTS_SRC)/twilight-forge-theme.css" src/contracts/twilight-forge-theme.css && \
+	cp "$(CONTRACTS_SRC)/mfe-css-layers.ts" src/contracts/mfe-css-layers.ts
 
 typecheck:
 	$(NODE_RUN) npm run typecheck
