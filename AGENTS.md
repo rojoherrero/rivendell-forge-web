@@ -6,8 +6,8 @@ Service-level instructions for AI agents and contributors working in **The Forge
 
 Always consult sibling `../rivendell-forge-docs/` before changing contracts or flows:
 - `../rivendell-forge-docs/AGENTS.md`
-- `../rivendell-forge-docs/docs/adr/0009-web-ui-and-gateway-baseline.md`
-- `../rivendell-forge-docs/docs/adr/0013-microfrontends-architecture.md`
+- `../rivendell-forge-docs/adr/0009-web-ui-and-gateway-baseline.md`
+- `../rivendell-forge-docs/adr/0013-microfrontends-architecture.md`
 - `../rivendell-forge-docs/specs/007-microfrontends.md`
 - `../rivendell-forge-docs/contracts/mfe/forge-shell-v1.d.ts`
 - `../rivendell-forge-docs/contracts/mfe/twilight-forge-theme.css`
