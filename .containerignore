@@ -5,6 +5,9 @@ Containerfile
 node_modules
 dist
 coverage
+reports
+.stryker-tmp
+stryker.config.mjs
 plan
 Makefile
 LICENSE

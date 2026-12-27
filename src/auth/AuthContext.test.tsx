@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Route, Routes } from "react-router-dom";
-import { RequireRole, useAuth } from "./AuthContext";
+import { Route, Routes, useLocation } from "react-router-dom";
+import { RequireAuth, RequireRole, useAuth } from "./AuthContext";
+import { authorizedFetch, getApiOrigin } from "../api/client";
 import { LoginPage } from "../pages/LoginPage";
 import {
   jsonResp,
+  PATRON_USER,
   renderWithProviders,
+  SMITH_USER,
   STEWARD_USER,
 } from "../test/testUtils";
 
@@ -57,7 +60,10 @@ describe("AuthContext and LoginPage (Cookie BFF)", () => {
       return new Response("not found", { status: 404 });
     });
 
-    renderWithProviders(<AuthProbe />, { withAuth: true });
+    const { queryClient } = renderWithProviders(<AuthProbe />, {
+      withAuth: true,
+    });
+    queryClient.setQueryData(["smiths"], ["elrond"]);
 
     expect(await screen.findByTestId("user-name")).toHaveTextContent("Elrond");
     expect(screen.getByTestId("flags")).toHaveTextContent("true:false:true");
@@ -68,6 +74,7 @@ describe("AuthContext and LoginPage (Cookie BFF)", () => {
       expect(screen.getByTestId("user-name")).toHaveTextContent("anonymous");
     });
     expect(logoutCalled).toBe(true);
+    expect(queryClient.getQueryData(["smiths"])).toBeUndefined();
   });
 
   it("surfaces login API error and request_id on LoginPage", async () => {
@@ -123,5 +130,131 @@ describe("AuthContext and LoginPage (Cookie BFF)", () => {
     );
 
     expect(await screen.findByText("Login Screen")).toBeInTheDocument();
+  });
+
+  it("computes role flags for smith, master_smith, and patron and allows any matching RequireRole", async () => {
+    const masterSmith = {
+      ...SMITH_USER,
+      display_name: "Feanor",
+      roles: ["master_smith" as const],
+    };
+
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResp({ user: SMITH_USER }));
+    const { unmount: unmountSmith } = renderWithProviders(<AuthProbe />, {
+      withAuth: true,
+    });
+    expect(await screen.findByTestId("flags")).toHaveTextContent(
+      "false:true:false",
+    );
+    unmountSmith();
+
+    fetchSpy.mockResolvedValueOnce(jsonResp({ user: masterSmith }));
+    const { unmount: unmountMaster } = renderWithProviders(<AuthProbe />, {
+      withAuth: true,
+    });
+    expect(await screen.findByTestId("flags")).toHaveTextContent(
+      "false:true:true",
+    );
+    unmountMaster();
+
+    fetchSpy.mockResolvedValueOnce(jsonResp({ user: PATRON_USER }));
+    const { unmount: unmountPatron } = renderWithProviders(<AuthProbe />, {
+      withAuth: true,
+    });
+    expect(await screen.findByTestId("flags")).toHaveTextContent(
+      "false:false:false",
+    );
+    unmountPatron();
+
+    fetchSpy.mockResolvedValueOnce(jsonResp({ user: STEWARD_USER }));
+    renderWithProviders(
+      <Routes>
+        <Route
+          path="/workshop"
+          element={
+            <RequireAuth>
+              <RequireRole roles={["steward", "master_smith"]}>
+                <div>Workshop Hall</div>
+              </RequireRole>
+            </RequireAuth>
+          }
+        />
+      </Routes>,
+      { initialEntries: ["/workshop"], withAuth: true },
+    );
+    expect(await screen.findByText("Workshop Hall")).toBeInTheDocument();
+  });
+
+  it("shows loading spinner in RequireAuth, preserves redirect state, and clears session on 401 expiry", async () => {
+    let resolveSession!: (res: Response) => void;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveSession = resolve;
+        }),
+    );
+
+    function LoginStateProbe() {
+      const location = useLocation();
+      const from = (location.state as { from?: { pathname?: string } } | null)
+        ?.from?.pathname;
+      return <div data-testid="redirect-from">{from ?? "none"}</div>;
+    }
+
+    const { unmount } = renderWithProviders(
+      <Routes>
+        <Route
+          path="/protected"
+          element={
+            <RequireAuth>
+              <div>Protected Content</div>
+            </RequireAuth>
+          }
+        />
+        <Route path="/login" element={<LoginStateProbe />} />
+      </Routes>,
+      { initialEntries: ["/protected"], withAuth: true },
+    );
+
+    expect(screen.getByText("Kindling the Forge...")).toBeInTheDocument();
+    expect(screen.queryByText("Protected Content")).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveSession(new Response("unauth", { status: 401 }));
+    });
+    expect(await screen.findByTestId("redirect-from")).toHaveTextContent(
+      "/protected",
+    );
+    unmount();
+
+    // Active session clears user & query cache on protected 401, and unregisters on unmount
+    fetchSpy.mockImplementation(async (input) => {
+      const req = input instanceof Request ? input : new Request(input);
+      if (new URL(req.url, getApiOrigin()).pathname === "/bff/auth/session") {
+        return jsonResp({ user: STEWARD_USER });
+      }
+      return jsonResp({ code: "unauthorized", message: "expired" }, 401);
+    });
+
+    const { queryClient, unmount: unmountActive } = renderWithProviders(
+      <AuthProbe />,
+      { withAuth: true },
+    );
+    expect(await screen.findByTestId("user-name")).toHaveTextContent("Elrond");
+    const clearSpy = vi.spyOn(queryClient, "clear");
+
+    await act(async () => {
+      await authorizedFetch(`${getApiOrigin()}/v1/commissions`);
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("user-name")).toHaveTextContent("anonymous");
+    });
+    expect(clearSpy).toHaveBeenCalledTimes(1);
+
+    unmountActive();
+    await authorizedFetch(`${getApiOrigin()}/v1/commissions`);
+    expect(clearSpy).toHaveBeenCalledTimes(1);
   });
 });

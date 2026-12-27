@@ -49,6 +49,36 @@ describe("RemoteRoute", () => {
     });
     expect(loadSecond).toHaveBeenCalledTimes(1);
   });
+
+  it("reuses cached React.lazy component across parent re-renders without re-invoking load", async () => {
+    const user = userEvent.setup();
+    const loadRemote = vi.fn(async () => ({
+      default: function CachedRemote() {
+        return <h2>Cached Remote View</h2>;
+      },
+    }));
+
+    function HostWithCounter() {
+      const [ticks, setTicks] = useState(0);
+      return (
+        <div>
+          <button type="button" onClick={() => setTicks((n) => n + 1)}>
+            Tick {ticks}
+          </button>
+          <RemoteRoute remoteName="Cached" load={loadRemote} />
+        </div>
+      );
+    }
+
+    render(<HostWithCounter />);
+    expect(await screen.findByText("Cached Remote View")).toBeInTheDocument();
+    expect(loadRemote).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: "Tick 0" }));
+    expect(screen.getByRole("button", { name: "Tick 1" })).toBeInTheDocument();
+    expect(screen.getByText("Cached Remote View")).toBeInTheDocument();
+    expect(loadRemote).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("hoistMfeBreakpointLayers", () => {

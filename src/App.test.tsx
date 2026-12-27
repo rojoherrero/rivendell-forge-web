@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { AppRoutes, createAppQueryClient } from "./App";
+import App, { AppRoutes, createAppQueryClient } from "./App";
 import { AuthProvider } from "./auth/AuthContext";
 import { ToastProvider } from "./components/ToastContext";
 import { jsonResp, SMITH_USER, STEWARD_USER } from "./test/testUtils";
@@ -142,5 +142,27 @@ describe("Rivendell Forge App Shell (Host)", () => {
     expect(
       screen.queryByRole("link", { name: /Steward Console/i }),
     ).not.toBeInTheDocument();
+  });
+
+  it("renders root App shell with BrowserRouter and redirects unauthenticated visitors to /login", async () => {
+    window.history.pushState({}, "", "/smiths");
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("unauth", { status: 401 }),
+    );
+
+    render(<App />);
+
+    expect(
+      await screen.findByText(/The Forge of Rivendell/i),
+    ).toBeInTheDocument();
+  });
+
+  it("configures QueryClient default query options explicitly", () => {
+    const qc = createAppQueryClient();
+    expect(qc.getDefaultOptions().queries).toEqual({
+      retry: 1,
+      staleTime: 10_000,
+      refetchOnWindowFocus: false,
+    });
   });
 });

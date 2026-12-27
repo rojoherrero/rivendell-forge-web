@@ -4,6 +4,26 @@ Chronological record of completed slices, refactors, verification results, and m
 
 ---
 
+## 2026-12-27 — Slice 11 Wave 3: StrykerJS Mutation Testing & Shell Test Hardening
+
+### Summary of Changes
+- **StrykerJS Integration (`package.json`, `stryker.config.mjs`, `Makefile`):**
+  - Added `@stryker-mutator/core@10.2.0` and `@stryker-mutator/vitest-runner@10.2.0`, wired `npm run mutants` / `npm run mutants:diff` and `make mutants` / `make mutants-diff` with `MUTATION_MIN_SCORE ?= 85` and `update-mutation-badge.sh`.
+  - Extended `make gen-contracts` to sync `src/contracts/stryker-jsx-ignorer.mjs` (`jsx-ui-attributes` custom ignorer suppressing purely visual JSX styling attributes while keeping behavioral and accessibility props mutated).
+  - Scoped `stryker.config.mjs` to the 10 core Shell logic/state modules (`src/api/{client,bff}.ts`, `src/auth/AuthContext.tsx`, `src/components/{RemoteRoute,RemoteErrorBoundary,ImperativeRemoteMount,ServiceHealthPill,ModalShell,ToastContext}.tsx`, `src/App.tsx`) with `coverageAnalysis: "perTest"`, `vitest.related: true`, and `thresholds: { high: 90, low: 85, break: 85 }`.
+  - Updated `eslint.config.js`, `.gitignore`, `.containerignore`, and `README.md` (mutation badge + dev commands).
+- **Targeted Behavioral Test Hardening:**
+  - Hardened `src/api/client.test.ts` (CSRF header on all mutating HTTP verbs & `openapi-fetch` middleware, 401 expiry guard excluding auth session paths and 200 responses, BFF `Content-Type`/non-2xx JSON/null payload checks, strict `extractApiError` fallbacks).
+  - Hardened `src/auth/AuthContext.test.tsx` (`queryClient.clear()` on logout/401 expiry, `setOnSessionExpired` cleanup on unmount, `smith`/`master_smith`/`patron` role flags, `<RequireAuth>` loading state & redirect `from` preservation, multi-role `<RequireRole>`).
+  - Hardened `src/components/{ShellUI,ServiceHealthPill,ToastContext,RemoteErrorBoundary,RemoteRoute}.test.tsx`, `src/App.test.tsx`, and extracted `src/components/ImperativeRemoteMount.lifecycle.test.tsx` (loading/hidden states, `load` prop reload, unmount-during-load/mount cleanup, `subscribeAuth` unsubscribe, toast tone icon & timer cleanup, `ModalShell` variant/Escape/unmount listeners, `RemoteRoute` cache reuse & multi-retry recovery).
+
+### Metrics & Verification
+- **Mutation Testing (`make mutants`):** **93.2%** mutation score (**524** killed, **0** timeout, **35** survived, **3** no coverage, **19** visual JSX attributes ignored; every scoped file `>= 85%`, `App.tsx` at **100%** and `ServiceHealthPill.tsx` at **99.1%**; `concurrency: 4`, `timeoutMS: 15000`); `make mutants-diff` incremental smoke check passed.
+- **Tests & Coverage (`make coverage`):** **39/39** tests passing across 11 files; **99.7%** line/statement coverage (97.79% branches, 98.59% functions).
+- **Quality Gates & Image:** `make gen-contracts`, `make typecheck`, `make lint`, `make test`, `make coverage`, `make mutants`, `make mutants-diff`, `make build`, and `make build-image` (`localhost/rivendell-forge-web:local`) all green.
+
+---
+
 ## 2026-12-26 — Slice 10 Wave 3: ModalShell Upgrade, Top-Right ServiceHealthPill, Editorial Login & Cleanups
 
 ### Summary of Changes
