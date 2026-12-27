@@ -12,6 +12,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "coverage": "vitest run --coverage",
+    "mutants": "stryker run",
+    "mutants:diff": "stryker run --incremental",
     "gen:api": "openapi-typescript ../rivendell-forge-docs/openapi/identity-v1.yaml -o src/api/gen/identity.d.ts"
   },
   "dependencies": {
@@ -25,6 +27,8 @@
   "devDependencies": {
     "@eslint/js": "^9.20.0",
     "@module-federation/vite": "^1.26.2",
+    "@stryker-mutator/core": "10.2.0",
+    "@stryker-mutator/vitest-runner": "10.2.0",
     "@tailwindcss/vite": "^4.0.9",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.2.0",

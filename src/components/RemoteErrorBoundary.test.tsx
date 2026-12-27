@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { RemoteRoute } from "./RemoteRoute";
-import { RemoteErrorBoundary } from "./RemoteErrorBoundary";
+import {
+  RemoteErrorBoundary,
+  RemoteLoadingFallback,
+} from "./RemoteErrorBoundary";
 
 describe("RemoteErrorBoundary and RemoteRoute", () => {
   afterEach(() => {
@@ -44,15 +47,49 @@ describe("RemoteErrorBoundary and RemoteRoute", () => {
     ).toBeInTheDocument();
   });
 
-  it("recovers a failed lazy RemoteRoute load on retry", async () => {
+  it("falls back to default message when an empty-message error is thrown and handles Retry without onRetry", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let shouldFail = true;
+    function EmptyErrorRemote() {
+      if (shouldFail) {
+        throw new Error("");
+      }
+      return <div>Recovered Without Callback</div>;
+    }
+
+    render(
+      <RemoteErrorBoundary remoteName="Forge Roster">
+        <EmptyErrorRemote />
+      </RemoteErrorBoundary>,
+    );
+
+    expect(
+      screen.getByText("Failed to load microfrontend module"),
+    ).toBeInTheDocument();
+
+    shouldFail = false;
+    await user.click(screen.getByRole("button", { name: /Retry Module/i }));
+    expect(screen.getByText("Recovered Without Callback")).toBeInTheDocument();
+  });
+
+  it("renders RemoteLoadingFallback with accessible status and remoteName label", () => {
+    render(<RemoteLoadingFallback remoteName="Materials Vault" />);
+    const status = screen.getByRole("status", {
+      name: "Loading Materials Vault",
+    });
+    expect(status).toHaveTextContent("Loading Materials Vault...");
+  });
+
+  it("recovers a failed lazy RemoteRoute load across multiple retries", async () => {
     const user = userEvent.setup();
     vi.spyOn(console, "error").mockImplementation(() => {});
 
     let calls = 0;
     const loader = vi.fn(async () => {
       calls += 1;
-      if (calls === 1) {
-        throw new Error("Failed to fetch dynamically imported module");
+      if (calls <= 2) {
+        throw new Error(`Failed attempt ${calls}`);
       }
       return {
         default: function RecoveredPage() {
@@ -64,7 +101,12 @@ describe("RemoteErrorBoundary and RemoteRoute", () => {
     render(<RemoteRoute remoteName="Forge Roster" load={loader} />);
 
     expect(
-      await screen.findByText(/Forge Roster is temporarily unavailable/i),
+      await screen.findByText(/Failed attempt 1/i),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Retry Module/i }));
+    expect(
+      await screen.findByText(/Failed attempt 2/i),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Retry Module/i }));
@@ -72,6 +114,6 @@ describe("RemoteErrorBoundary and RemoteRoute", () => {
     expect(
       await screen.findByRole("heading", { name: "Forge Roster Live" }),
     ).toBeInTheDocument();
-    expect(loader).toHaveBeenCalledTimes(2);
+    expect(loader).toHaveBeenCalledTimes(3);
   });
 });

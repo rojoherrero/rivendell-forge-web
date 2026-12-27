@@ -26,6 +26,8 @@ describe("Shell UI exported primitives (forge_shell/ui)", () => {
     const dialog = screen.getByRole("dialog", { name: "Test modal" });
     expect(dialog).toBeInTheDocument();
     expect(dialog.firstElementChild).toHaveClass("max-w-md");
+    expect(dialog.firstElementChild).toHaveClass("border-forge-border");
+    expect(screen.getByText("Forge Modal")).toHaveClass("text-mithril-50");
     expect(screen.getByText("Active")).toBeInTheDocument();
     expect(screen.getByText("Subheading")).toBeInTheDocument();
     expect(screen.getByText("Modal body")).toBeInTheDocument();
@@ -44,9 +46,9 @@ describe("Shell UI exported primitives (forge_shell/ui)", () => {
         <p>Large body</p>
       </ModalShell>,
     );
-    expect(
-      screen.getByRole("dialog", { name: "Large modal" }).firstElementChild,
-    ).toHaveClass("max-w-2xl");
+    const largeDialog = screen.getByRole("dialog", { name: "Large modal" });
+    expect(largeDialog.firstElementChild).toHaveClass("max-w-2xl");
+    expect(largeDialog.querySelector("p.text-mithril-300")).toBeNull();
 
     rerender(
       <ModalShell
@@ -59,20 +61,21 @@ describe("Shell UI exported primitives (forge_shell/ui)", () => {
         <p>Proceed with care</p>
       </ModalShell>,
     );
-    expect(
-      screen.getByRole("dialog", { name: "Detail modal" }).firstElementChild,
-    ).toHaveClass("max-w-4xl");
+    const dangerDialog = screen.getByRole("dialog", { name: "Detail modal" });
+    expect(dangerDialog.firstElementChild).toHaveClass("max-w-4xl");
+    expect(dangerDialog.firstElementChild).toHaveClass("border-crimson-500/35");
     expect(screen.getByText("Danger Action")).toHaveClass("text-crimson-400");
 
     unmount();
     expect(document.body.style.overflow).toBe("auto");
   });
 
-  it("dismisses ModalShell on Escape key and backdrop click but not inner content click", async () => {
+  it("dismisses ModalShell on Escape key and backdrop click, updates listener, and cleans up on unmount", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
+    const onCloseUpdated = vi.fn();
 
-    render(
+    const { rerender, unmount } = render(
       <ModalShell
         ariaLabel="Dismissible modal"
         title="Dismissible"
@@ -85,11 +88,32 @@ describe("Shell UI exported primitives (forge_shell/ui)", () => {
     await user.click(screen.getByText("Inner content"));
     expect(onClose).not.toHaveBeenCalled();
 
+    await user.keyboard("{Enter}");
+    expect(onClose).not.toHaveBeenCalled();
+
     await user.click(screen.getByRole("dialog", { name: "Dismissible modal" }));
     expect(onClose).toHaveBeenCalledTimes(1);
 
     await user.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledTimes(2);
+
+    rerender(
+      <ModalShell
+        ariaLabel="Dismissible modal"
+        title="Dismissible"
+        onClose={onCloseUpdated}
+      >
+        <p>Inner content</p>
+      </ModalShell>,
+    );
+
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(onCloseUpdated).toHaveBeenCalledTimes(1);
+
+    unmount();
+    await user.keyboard("{Escape}");
+    expect(onCloseUpdated).toHaveBeenCalledTimes(1);
   });
 
   it("renders all RoleBadge values and StatusBadge active/deactivated states", () => {
